@@ -1,0 +1,543 @@
+@page "/admin/ninos/{Id:int}"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@using GuarderiaWeb.Models.Enums
+@inject ApplicationDbContext Db
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Detalle del Niño — Administrador</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando información..." />
+}
+else if (_nino is null)
+{
+    <MudAlert Severity="Severity.Error">Niño no encontrado.</MudAlert>
+    <MudButton Class="mt-3" Variant="Variant.Text" OnClick="@(() => NavManager.NavigateTo("/admin/ninos"))">
+        Volver al listado
+    </MudButton>
+}
+else
+{
+    @* Encabezado *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+                           OnClick="@(() => NavManager.NavigateTo("/admin/ninos"))"
+                           Variant="Variant.Text" />
+            <div>
+                <MudText Typo="Typo.h5" Class="fw-bold">@_nino.NombreCompleto</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @_nino.EdadMeses meses · @_nino.NombreGrupo · @_nino.NombreTanda
+                </MudText>
+            </div>
+        </MudStack>
+        <MudStack Row="true" Spacing="1">
+            @if (!_editando)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Edit"
+                           OnClick="IniciarEdicion">
+                    Editar información
+                </MudButton>
+            }
+            <MudChip T="string"
+                     Color="@(_nino.Activo ? Color.Success : Color.Default)"
+                     Size="Size.Small">
+                @(_nino.Activo ? "Activo" : "Inactivo")
+            </MudChip>
+        </MudStack>
+    </MudStack>
+
+    <MudGrid Spacing="3">
+
+        @* ─── Panel izquierdo: datos + edición ─── *@
+        <MudItem xs="12" md="7">
+
+            @if (_editando)
+            {
+                @* ── Formulario de edición ── *@
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">
+                                <MudIcon Icon="@Icons.Material.Filled.Edit" Class="me-2" />
+                                Editar información
+                            </MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="3">
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField @bind-Value="_form.Nombre"
+                                                  Label="Nombre"
+                                                  Variant="Variant.Outlined"
+                                                  FullWidth="@true" />
+                                </MudItem>
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField @bind-Value="_form.Apellido"
+                                                  Label="Apellido"
+                                                  Variant="Variant.Outlined"
+                                                  FullWidth="@true" />
+                                </MudItem>
+                            </MudGrid>
+
+                            <MudDatePicker Date="_form.FechaNacimiento"
+                                           DateChanged="@(d => _form.FechaNacimiento = d)"
+                                           Label="Fecha de nacimiento"
+                                           Variant="Variant.Outlined"
+                                           DateFormat="dd/MM/yyyy"
+                                           FullWidth="@true" />
+
+                            <MudTextField @bind-Value="_form.Alergias"
+                                          Label="Alergias conocidas"
+                                          Variant="Variant.Outlined"
+                                          Lines="2"
+                                          FullWidth="@true" />
+
+                            <MudTextField @bind-Value="_form.Medicamentos"
+                                          Label="Medicamentos que toma"
+                                          Variant="Variant.Outlined"
+                                          Lines="2"
+                                          FullWidth="@true" />
+
+                            <MudSelect @bind-Value="_form.GrupoId"
+                                       Label="Grupo asignado"
+                                       Variant="Variant.Outlined"
+                                       FullWidth="@true"
+                                       Clearable="true">
+                                @foreach (var g in _grupos)
+                                {
+                                    <MudSelectItem Value="@((int?)g.Id)">@g.Nombre (@g.EdadMin-@g.EdadMax meses)</MudSelectItem>
+                                }
+                            </MudSelect>
+
+                            <MudCheckBox @bind-Value="_form.AutorizacionMedica"
+                                         Label="Autorizo a la guardería a tomar decisiones médicas de emergencia"
+                                         Color="Color.Primary" />
+
+                            @if (!string.IsNullOrEmpty(_errorEdicion))
+                            {
+                                <MudAlert Severity="Severity.Error" Dense="true">@_errorEdicion</MudAlert>
+                            }
+                        </MudStack>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Variant="Variant.Text"
+                                   OnClick="CancelarEdicion"
+                                   Disabled="_guardando">
+                            Cancelar
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Save"
+                                   OnClick="GuardarEdicion"
+                                   Disabled="_guardando">
+                            @if (_guardando)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                            }
+                            Guardar cambios
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            }
+            else
+            {
+                @* ── Vista de solo lectura ── *@
+                <MudCard Class="mb-3">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Información personal</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Nombre completo</MudText>
+                                <MudText Typo="Typo.body1">@_nino.NombreCompleto</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Fecha de nacimiento</MudText>
+                                <MudText Typo="Typo.body1">@_nino.FechaNacimiento.ToString("dd/MM/yyyy") (@_nino.EdadMeses meses)</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Grupo</MudText>
+                                <MudText Typo="Typo.body1">@_nino.NombreGrupo</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Padre/Madre</MudText>
+                                <MudText Typo="Typo.body1">@_nino.NombrePadre</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Inscrito</MudText>
+                                <MudText Typo="Typo.body1">@_nino.FechaInscripcion.ToString("dd/MM/yyyy")</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Tanda actual</MudText>
+                                <MudText Typo="Typo.body1">@_nino.NombreTanda</MudText>
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Información médica</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudStack Spacing="2">
+                            <div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Alergias</MudText>
+                                <MudText Typo="Typo.body2">@(_nino.Alergias ?? "Ninguna registrada")</MudText>
+                            </div>
+                            <div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Medicamentos</MudText>
+                                <MudText Typo="Typo.body2">@(_nino.Medicamentos ?? "Ninguno registrado")</MudText>
+                            </div>
+                            <div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Autorización médica</MudText>
+                                <MudChip T="string"
+                                         Color="@(_nino.AutorizacionMedica ? Color.Success : Color.Default)"
+                                         Size="Size.Small">
+                                    @(_nino.AutorizacionMedica ? "Autorizado" : "No autorizado")
+                                </MudChip>
+                            </div>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            }
+        </MudItem>
+
+        @* ─── Panel derecho: historial de auditoría ─── *@
+        <MudItem xs="12" md="5">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.subtitle1" Class="fw-semibold">
+                            <MudIcon Icon="@Icons.Material.Filled.History" Class="me-1" Style="vertical-align:middle;" />
+                            Historial de cambios
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent Class="pt-0" Style="max-height:420px; overflow-y:auto;">
+                    @if (_auditoria.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Sin registros de auditoría.</MudText>
+                    }
+                    else
+                    {
+                        <MudTimeline TimelinePosition="TimelinePosition.Start">
+                            @foreach (var r in _auditoria)
+                            {
+                                <MudTimelineItem Color="@ColorAuditoria(r.Accion)" Size="Size.Small">
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            @r.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                            @if (!string.IsNullOrEmpty(r.UsuarioNombre))
+                                            {
+                                                <span> — @r.UsuarioNombre</span>
+                                            }
+                                        </MudText>
+                                        <MudText Typo="Typo.body2">
+                                            <strong>@r.Accion</strong> — @r.Descripcion
+                                        </MudText>
+                                    </MudStack>
+                                </MudTimelineItem>
+                            }
+                        </MudTimeline>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery(Name = "editar")] private string? ModoEditar { get; set; }
+
+    private bool _cargando = true;
+    private bool _editando = false;
+    private bool _guardando = false;
+    private string? _errorEdicion;
+
+    private NinoDetalleDto? _nino;
+    private List<GrupoDto> _grupos = [];
+    private List<AuditoriaFilaDto> _auditoria = [];
+    private readonly FormEdicion _form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+        // Abrir en modo edición si viene con ?editar=1
+        if (ModoEditar == "1" && _nino is not null)
+            IniciarEdicion();
+    }
+
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        try
+        {
+            // Niño
+            var n = await Db.Ninos
+                .Where(x => x.Id == Id)
+                .Select(x => new
+                {
+                    x.Id, x.Nombre, x.Apellido, x.FechaNacimiento,
+                    x.Alergias, x.Medicamentos, x.AutorizacionMedica,
+                    x.GrupoId, x.PadreId, x.FechaInscripcion, x.Activo
+                })
+                .FirstOrDefaultAsync();
+
+            if (n is null) { _cargando = false; return; }
+
+            // Grupo
+            var grupo = n.GrupoId.HasValue
+                ? await Db.Grupos.Where(g => g.Id == n.GrupoId.Value).Select(g => g.Nombre).FirstOrDefaultAsync()
+                : null;
+
+            // Padre
+            var padre = await Db.Padres
+                .Where(p => p.Id == n.PadreId)
+                .Select(p => new { p.UsuarioId })
+                .FirstOrDefaultAsync();
+
+            var nombrePadre = "Sin padre";
+            if (padre is not null)
+            {
+                var usuario = await Db.Usuarios
+                    .Where(u => u.Id == padre.UsuarioId)
+                    .Select(u => new { u.Nombre, u.Apellido })
+                    .FirstOrDefaultAsync();
+                if (usuario is not null)
+                    nombrePadre = usuario.Nombre + " " + usuario.Apellido;
+            }
+
+            // Tanda del mes actual
+            var hoy = DateTime.Today;
+            var inscripcion = await Db.Inscripciones
+                .Where(i => i.NinoId == Id && i.Mes == hoy.Month && i.Anio == hoy.Year && i.Activo)
+                .Select(i => new { i.TandaId })
+                .FirstOrDefaultAsync();
+
+            var nombreTanda = "Sin tanda";
+            if (inscripcion is not null)
+                nombreTanda = await Db.Tandas
+                    .Where(t => t.Id == inscripcion.TandaId)
+                    .Select(t => t.Nombre)
+                    .FirstOrDefaultAsync() ?? "Sin tanda";
+
+            var meses = ((hoy.Year - n.FechaNacimiento.Year) * 12) + (hoy.Month - n.FechaNacimiento.Month);
+
+            _nino = new NinoDetalleDto
+            {
+                Id = n.Id,
+                Nombre = n.Nombre,
+                Apellido = n.Apellido,
+                NombreCompleto = n.Nombre + " " + n.Apellido,
+                FechaNacimiento = n.FechaNacimiento,
+                EdadMeses = meses,
+                Alergias = n.Alergias,
+                Medicamentos = n.Medicamentos,
+                AutorizacionMedica = n.AutorizacionMedica is not null,
+                GrupoId = n.GrupoId,
+                NombreGrupo = grupo ?? "Sin grupo",
+                NombrePadre = nombrePadre,
+                NombreTanda = nombreTanda,
+                FechaInscripcion = n.FechaInscripcion,
+                Activo = n.Activo
+            };
+
+            // Grupos disponibles
+            _grupos = await Db.Grupos
+                .OrderBy(g => g.EdadMinMeses)
+                .Select(g => new GrupoDto { Id = g.Id, Nombre = g.Nombre, EdadMin = g.EdadMinMeses, EdadMax = g.EdadMaxMeses })
+                .ToListAsync();
+
+            // Auditoría del niño
+            _auditoria = await Db.Auditoria
+                .Where(a => a.Entidad == "Nino" && a.EntidadId == Id)
+                .OrderByDescending(a => a.Fecha)
+                .Select(a => new AuditoriaFilaDto
+                {
+                    Fecha = a.Fecha,
+                    Accion = a.Accion,
+                    Descripcion = a.Descripcion,
+                    UsuarioNombre = a.UsuarioNombre
+                })
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar datos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Copia los valores actuales al formulario de edición.</summary>
+    private void IniciarEdicion()
+    {
+        if (_nino is null) return;
+        _form.Nombre = _nino.Nombre;
+        _form.Apellido = _nino.Apellido;
+        _form.FechaNacimiento = _nino.FechaNacimiento;
+        _form.Alergias = _nino.Alergias;
+        _form.Medicamentos = _nino.Medicamentos;
+        _form.AutorizacionMedica = _nino.AutorizacionMedica;
+        _form.GrupoId = _nino.GrupoId;
+        _errorEdicion = null;
+        _editando = true;
+    }
+
+    private void CancelarEdicion()
+    {
+        _editando = false;
+        _errorEdicion = null;
+    }
+
+    /// <summary>Persiste los cambios del formulario y registra auditoría.</summary>
+    private async Task GuardarEdicion()
+    {
+        if (string.IsNullOrWhiteSpace(_form.Nombre) || string.IsNullOrWhiteSpace(_form.Apellido))
+        {
+            _errorEdicion = "El nombre y apellido son requeridos.";
+            return;
+        }
+
+        _guardando = true;
+        _errorEdicion = null;
+        try
+        {
+            var entidad = await Db.Ninos.FindAsync(Id);
+            if (entidad is null) return;
+
+            // Construir descripción de cambios para auditoría (antes → después)
+            var cambios = new List<string>();
+            if (entidad.Nombre != _form.Nombre.Trim())
+                cambios.Add($"Nombre: '{entidad.Nombre}' → '{_form.Nombre.Trim()}'");
+            if (entidad.Apellido != _form.Apellido.Trim())
+                cambios.Add($"Apellido: '{entidad.Apellido}' → '{_form.Apellido.Trim()}'");
+            if (entidad.GrupoId != _form.GrupoId)
+            {
+                // Resolver nombres en vez de mostrar IDs
+                var grupoAntes  = _grupos.FirstOrDefault(g => g.Id == entidad.GrupoId)?.Nombre ?? $"ID {entidad.GrupoId}";
+                var grupoDespues = _grupos.FirstOrDefault(g => g.Id == _form.GrupoId)?.Nombre ?? $"ID {_form.GrupoId}";
+                cambios.Add($"Grupo: '{grupoAntes}' → '{grupoDespues}'");
+            }
+            if (entidad.Alergias != _form.Alergias)
+                cambios.Add($"Alergias: '{entidad.Alergias ?? "—"}' → '{_form.Alergias ?? "—"}'");
+            if (entidad.Medicamentos != _form.Medicamentos)
+                cambios.Add($"Medicamentos: '{entidad.Medicamentos ?? "—"}' → '{_form.Medicamentos ?? "—"}'");
+            if ((entidad.AutorizacionMedica is not null) != _form.AutorizacionMedica)
+                cambios.Add($"Autorización médica: '{(entidad.AutorizacionMedica is not null ? "Sí" : "No")}' → '{(_form.AutorizacionMedica ? "Sí" : "No")}'");
+
+            entidad.Nombre            = _form.Nombre.Trim();
+            entidad.Apellido          = _form.Apellido.Trim();
+            entidad.FechaNacimiento   = _form.FechaNacimiento ?? entidad.FechaNacimiento;
+            entidad.Alergias          = _form.Alergias;
+            entidad.Medicamentos      = _form.Medicamentos;
+            entidad.AutorizacionMedica = _form.AutorizacionMedica ? "Sí" : null;
+            entidad.GrupoId           = _form.GrupoId;
+            entidad.GrupoAsignadoManualmente = _form.GrupoId.HasValue;
+
+            await Db.SaveChangesAsync();
+
+            // Registrar auditoría con nombre real del admin (no del padre)
+            var usuarioId   = await CurrentUser.GetUsuarioIdAsync();
+            var adminNombre = await Db.Usuarios
+                .Where(u => u.Id == usuarioId)
+                .Select(u => u.Nombre + " " + u.Apellido)
+                .FirstOrDefaultAsync() ?? "";
+            var descripcion = cambios.Count > 0
+                ? string.Join("; ", cambios)
+                : "Guardado sin cambios detectados";
+
+            await Auditoria.RegistrarAsync(
+                "Editar", "Nino", Id, descripcion,
+                usuarioId, adminNombre);
+
+            Snackbar.Add("Información actualizada correctamente.", Severity.Success);
+            await CargarDatos();
+            _editando = false;
+        }
+        catch (Exception ex)
+        {
+            _errorEdicion = ex.Message;
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private static Color ColorAuditoria(string accion) => accion switch
+    {
+        "Crear"      => Color.Success,
+        "Editar"     => Color.Primary,
+        "Desactivar" => Color.Error,
+        "Activar"    => Color.Success,
+        "Eliminar"   => Color.Error,
+        _            => Color.Default
+    };
+
+    /* ─── DTOs internos ─── */
+
+    private class NinoDetalleDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string Apellido { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public DateTime FechaNacimiento { get; set; }
+        public int EdadMeses { get; set; }
+        public string? Alergias { get; set; }
+        public string? Medicamentos { get; set; }
+        public bool AutorizacionMedica { get; set; }
+        public int? GrupoId { get; set; }
+        public string NombreGrupo { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public DateTime FechaInscripcion { get; set; }
+        public bool Activo { get; set; }
+    }
+
+    private class GrupoDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public int EdadMin { get; set; }
+        public int EdadMax { get; set; }
+    }
+
+    private class AuditoriaFilaDto
+    {
+        public DateTime Fecha { get; set; }
+        public string Accion { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+        public string UsuarioNombre { get; set; } = string.Empty;
+    }
+
+    private class FormEdicion
+    {
+        public string Nombre { get; set; } = string.Empty;
+        public string Apellido { get; set; } = string.Empty;
+        public DateTime? FechaNacimiento { get; set; }
+        public string? Alergias { get; set; }
+        public string? Medicamentos { get; set; }
+        public bool AutorizacionMedica { get; set; }
+        public int? GrupoId { get; set; }
+    }
+}

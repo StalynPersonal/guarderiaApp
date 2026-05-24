@@ -1,0 +1,542 @@
+@page "/educadora/actividad"
+@attribute [Authorize(Policy = "AdminOEducadora")]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+
+<PageTitle>Registrar Actividad — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Registrar actividad</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Registre las actividades diarias del grupo. Cada registro se notifica al padre del niño.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando grupo..." />
+}
+else
+{
+    <MudGrid Spacing="3">
+
+        @* Panel izquierdo: selección de niño y tipo de actividad *@
+        <MudItem xs="12" md="4">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Configurar actividad</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+
+                        @* Fecha de la actividad *@
+                        <MudDatePicker @bind-Date="_fechaActividad"
+                                       Label="Fecha"
+                                       Variant="Variant.Outlined"
+                                       PickerVariant="PickerVariant.Dialog"
+                                       MaxDate="DateTime.Today"
+                                       DateFormat="dd/MM/yyyy"
+                                       FullWidth="@true" />
+
+                        @* Selección de niño *@
+                        <MudSelect @bind-Value="_ninoSeleccionadoId"
+                                   Label="Niño"
+                                   Variant="Variant.Outlined"
+                                   FullWidth="@true"
+                                   AnchorOrigin="Origin.BottomLeft">
+                            @foreach (var nino in _ninos)
+                            {
+                                <MudSelectItem Value="@nino.Id">@nino.NombreCompleto</MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        @* Tipo de actividad — botones de acceso rápido *@
+                        <MudText Typo="Typo.subtitle2">Tipo de actividad</MudText>
+                        <MudGrid Spacing="1">
+                            @foreach (var tipo in _tiposActividad)
+                            {
+                                <MudItem xs="6">
+                                    <MudButton Variant="@(_tipoSeleccionado == tipo.Tipo ? Variant.Filled : Variant.Outlined)"
+                                               Color="@tipo.Color"
+                                               StartIcon="@tipo.Icono"
+                                               OnClick="@(() => SeleccionarTipo(tipo.Tipo))"
+                                               FullWidth="@true"
+                                               Size="Size.Small">
+                                        @tipo.Etiqueta
+                                    </MudButton>
+                                </MudItem>
+                            }
+                        </MudGrid>
+
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Panel derecho: formulario contextual según el tipo de actividad *@
+        <MudItem xs="12" md="8">
+            @if (_tipoSeleccionado.HasValue)
+            {
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">
+                                Detalles — @_tiposActividad.First(t => t.Tipo == _tipoSeleccionado).Etiqueta
+                            </MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <EditForm Model="_formulario" OnValidSubmit="GuardarActividad">
+                            <DataAnnotationsValidator />
+                            <MudStack Spacing="3">
+
+                                @* Hora de la actividad *@
+                                <MudTimePicker @bind-Time="_horaActividad"
+                                               Label="Hora"
+                                               Variant="Variant.Outlined"
+                                               AmPm="false"
+                                               FullWidth="@true" />
+
+                                @* ── Formulario específico por tipo ── *@
+
+                                @* Alimentación: selección del catálogo de alimentos *@
+                                @if (_tipoSeleccionado == TipoActividad.Alimentacion)
+                                {
+                                    <MudText Typo="Typo.subtitle2">Alimentos dados</MudText>
+                                    @if (_categorias.Any())
+                                    {
+                                        @foreach (var cat in _categorias)
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@cat.Nombre</MudText>
+                                            <MudGrid Spacing="1">
+                                                @foreach (var alimento in cat.Alimentos)
+                                                {
+                                                    <MudItem xs="6" sm="4">
+                                                        <MudCheckBox T="bool"
+                                                                     Value="@_alimentosSeleccionados.Contains(alimento.Id)"
+                                                                     ValueChanged="@(v => ToggleAlimento(alimento.Id, v))"
+                                                                     Label="@alimento.Nombre"
+                                                                     Dense="true" />
+                                                    </MudItem>
+                                                }
+                                            </MudGrid>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <MudAlert Severity="Severity.Info" Dense="true">
+                                            No hay alimentos en el catálogo.
+                                        </MudAlert>
+                                    }
+                                }
+
+                                @* Siesta: hora de inicio y fin *@
+                                @if (_tipoSeleccionado == TipoActividad.Siesta)
+                                {
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudTimePicker @bind-Time="_horaInicioSiesta"
+                                                           Label="Hora inicio"
+                                                           Variant="Variant.Outlined"
+                                                           AmPm="false"
+                                                           FullWidth="@true" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudTimePicker @bind-Time="_horaFinSiesta"
+                                                           Label="Hora fin"
+                                                           Variant="Variant.Outlined"
+                                                           AmPm="false"
+                                                           FullWidth="@true" />
+                                        </MudItem>
+                                    </MudGrid>
+                                }
+
+                                @* Cambio de pañal: tipo *@
+                                @if (_tipoSeleccionado == TipoActividad.CambioPanal)
+                                {
+                                    <MudSelect @bind-Value="_tipoPañal"
+                                               Label="Tipo de cambio"
+                                               Variant="Variant.Outlined"
+                                               FullWidth="@true">
+                                        <MudSelectItem Value="@("Orina")">Orina</MudSelectItem>
+                                        <MudSelectItem Value="@("Deposición")">Deposición</MudSelectItem>
+                                        <MudSelectItem Value="@("Ambos")">Ambos</MudSelectItem>
+                                    </MudSelect>
+                                }
+
+                                @* Estado de ánimo: selector visual *@
+                                @if (_tipoSeleccionado == TipoActividad.EstadoAnimo)
+                                {
+                                    <MudText Typo="Typo.subtitle2">Estado de ánimo</MudText>
+                                    <MudGrid Spacing="1">
+                                        @foreach (var estado in Enum.GetValues<EstadoAnimo>())
+                                        {
+                                            <MudItem xs="4" sm="2">
+                                                <MudButton Variant="@(_estadoAnimoSeleccionado == estado ? Variant.Filled : Variant.Outlined)"
+                                                           Color="ObtenerColorAnimo(estado)"
+                                                           OnClick="@(() => _estadoAnimoSeleccionado = estado)"
+                                                           FullWidth="@true"
+                                                           Size="Size.Small">
+                                                    @DescripcionAnimo(estado)
+                                                </MudButton>
+                                            </MudItem>
+                                        }
+                                    </MudGrid>
+                                }
+
+                                @* Nota libre (opcional para todos, requerida para incidente) *@
+                                <MudTextField @bind-Value="_formulario.Descripcion"
+                                              Label="@(_tipoSeleccionado == TipoActividad.Incidente ? "Descripción del incidente *" : "Observación adicional (opcional)")"
+                                              Variant="Variant.Outlined"
+                                              Lines="3"
+                                              FullWidth="@true"
+                                              For="@(() => _formulario.Descripcion)" />
+
+                                <MudButton ButtonType="ButtonType.Submit"
+                                           Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Save"
+                                           FullWidth="@true"
+                                           Disabled="_guardando">
+                                    @if (_guardando)
+                                    {
+                                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                                        <span>Guardando...</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Guardar actividad</span>
+                                    }
+                                </MudButton>
+
+                            </MudStack>
+                        </EditForm>
+                    </MudCardContent>
+                </MudCard>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Class="mt-2">
+                    Seleccione el tipo de actividad en el panel izquierdo para continuar.
+                </MudAlert>
+            }
+
+            @* Actividades registradas hoy — vista rápida *@
+            @if (_actividadesHoy.Any())
+            {
+                <MudCard Class="mt-3">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Registradas hoy (@_actividadesHoy.Count)</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudList T="string" Dense="true">
+                            @foreach (var act in _actividadesHoy.OrderByDescending(a => a.Hora))
+                            {
+                                <MudListItem>
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        <MudChip T="string" Color="Color.Default" Size="Size.Small">@act.Hora</MudChip>
+                                        <MudText Typo="Typo.body2">
+                                            <strong>@act.NombreNino</strong> — @act.Tipo
+                                            @if (!string.IsNullOrEmpty(act.Descripcion))
+                                            {
+                                                <span class="mud-text-secondary"> — @act.Descripcion</span>
+                                            }
+                                        </MudText>
+                                    </MudStack>
+                                </MudListItem>
+                            }
+                        </MudList>
+                    </MudCardContent>
+                </MudCard>
+            }
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando = false;
+    private int _educadoraId;
+
+    /* ─── Parámetros del formulario ─── */
+    private DateTime? _fechaActividad = DateTime.Today;
+    private TimeSpan? _horaActividad = DateTime.Now.TimeOfDay;
+    private TipoActividad? _tipoSeleccionado;
+    private int _ninoSeleccionadoId;
+
+    /* ─── Campos específicos por tipo ─── */
+    private List<int> _alimentosSeleccionados = [];
+    private TimeSpan? _horaInicioSiesta;
+    private TimeSpan? _horaFinSiesta;
+    private string _tipoPañal = "Orina";
+    private EstadoAnimo _estadoAnimoSeleccionado = EstadoAnimo.Normal;
+
+    /* ─── Datos ─── */
+    private List<NinoResumenDto> _ninos = [];
+    private List<CategoriaConAlimentosDto> _categorias = [];
+    private List<ActividadHoyDto> _actividadesHoy = [];
+    private readonly ActividadFormularioVM _formulario = new();
+
+    /* ─── Configuración de tipos de actividad *─── */
+    private readonly List<TipoActividadConfig> _tiposActividad =
+    [
+        new(TipoActividad.Alimentacion, "Alimentación", Icons.Material.Filled.Restaurant, Color.Success),
+        new(TipoActividad.Siesta, "Siesta", Icons.Material.Filled.Bedtime, Color.Info),
+        new(TipoActividad.CambioPanal, "Pañal", Icons.Material.Filled.BabyChangingStation, Color.Secondary),
+        new(TipoActividad.EstadoAnimo, "Estado ánimo", Icons.Material.Filled.SentimentSatisfied, Color.Warning),
+        new(TipoActividad.Incidente, "Incidente", Icons.Material.Filled.Emergency, Color.Error),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _educadoraId = await CurrentUser.GetEducadoraIdAsync();
+        await CargarDatos();
+    }
+
+    /// <summary>Carga los niños del grupo y el catálogo de alimentos con un DbContext aislado.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            _ninos = await (
+                from nino in db.Ninos
+                join grupo in db.Grupos on nino.GrupoId equals grupo.Id
+                where nino.Activo && grupo.EducadoraId == _educadoraId
+                orderby nino.Apellido, nino.Nombre
+                select new NinoResumenDto
+                {
+                    Id = nino.Id,
+                    NombreCompleto = nino.Nombre + " " + nino.Apellido
+                }
+            ).ToListAsync();
+
+            if (_ninos.Any())
+                _ninoSeleccionadoId = _ninos.First().Id;
+
+            _categorias = await db.CategoriasAlimento
+                .Where(c => c.Activo)
+                .OrderBy(c => c.Nombre)
+                .Select(c => new CategoriaConAlimentosDto
+                {
+                    Nombre = c.Nombre,
+                    Alimentos = c.Alimentos
+                        .Where(a => a.Activo)
+                        .OrderBy(a => a.Nombre)
+                        .Select(a => new AlimentoResumenDto { Id = a.Id, Nombre = a.Nombre })
+                        .ToList()
+                })
+                .ToListAsync();
+
+            await CargarActividadesHoy(hoy);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar datos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Carga las actividades del día filtradas por los grupos de la educadora.</summary>
+    private async Task CargarActividadesHoy(DateOnly fecha)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        _actividadesHoy = await (
+            from actividad in db.Actividades
+            join nino in db.Ninos on actividad.NinoId equals nino.Id
+            join grupo in db.Grupos on nino.GrupoId equals grupo.Id
+            where actividad.Fecha == fecha && grupo.EducadoraId == _educadoraId
+            orderby actividad.Hora descending
+            select new ActividadHoyDto
+            {
+                NombreNino = nino.Nombre + " " + nino.Apellido,
+                Tipo = actividad.Tipo.ToString(),
+                Hora = actividad.Hora.ToString("HH:mm"),
+                Descripcion = actividad.Descripcion
+            }
+        ).ToListAsync();
+    }
+
+    /// <summary>Cambia el tipo de actividad seleccionado y limpia campos anteriores.</summary>
+    private void SeleccionarTipo(TipoActividad tipo)
+    {
+        _tipoSeleccionado = tipo;
+        _alimentosSeleccionados.Clear();
+        _horaInicioSiesta = null;
+        _horaFinSiesta = null;
+        _tipoPañal = "Orina";
+        _formulario.Descripcion = null;
+    }
+
+    /// <summary>Agrega o quita un alimento de la selección.</summary>
+    private void ToggleAlimento(int alimentoId, bool seleccionado)
+    {
+        if (seleccionado)
+            _alimentosSeleccionados.Add(alimentoId);
+        else
+            _alimentosSeleccionados.Remove(alimentoId);
+    }
+
+    /// <summary>
+    /// Guarda la actividad con los datos ingresados, construyendo la descripción
+    /// según el tipo de actividad seleccionado.
+    /// </summary>
+    private async Task GuardarActividad()
+    {
+        if (_ninoSeleccionadoId == 0 || !_tipoSeleccionado.HasValue || !_fechaActividad.HasValue)
+        {
+            Snackbar.Add("Complete todos los campos requeridos.", Severity.Warning);
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var fecha = DateOnly.FromDateTime(_fechaActividad.Value);
+            var hora = TimeOnly.FromTimeSpan(_horaActividad ?? DateTime.Now.TimeOfDay);
+
+            // Construir la descripción según el tipo para que sea legible en el reporte del padre
+            var descripcion = ConstruirDescripcion();
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var actividad = new ActividadDiaria
+            {
+                NinoId = _ninoSeleccionadoId,
+                Fecha = fecha,
+                Hora = hora,
+                Tipo = _tipoSeleccionado.Value,
+                Descripcion = descripcion,
+                EducadoraId = _educadoraId
+            };
+
+            db.Actividades.Add(actividad);
+
+            // Si hay alimentos seleccionados, guardar primero para obtener el ID
+            if (_tipoSeleccionado == TipoActividad.Alimentacion && _alimentosSeleccionados.Any())
+            {
+                await db.SaveChangesAsync();
+
+                db.ActividadAlimentos.AddRange(_alimentosSeleccionados
+                    .Select(id => new ActividadAlimento
+                    {
+                        ActividadDiariaId = actividad.Id,
+                        AlimentoId = id
+                    }));
+            }
+
+            await db.SaveChangesAsync();
+
+            Snackbar.Add("Actividad registrada correctamente.", Severity.Success);
+
+            // Limpiar formulario y recargar la lista del día
+            _tipoSeleccionado = null;
+            _formulario.Descripcion = null;
+            await CargarActividadesHoy(fecha);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>
+    /// Genera una descripción legible de la actividad según su tipo.
+    /// Esta descripción se mostrará en el reporte diario del padre.
+    /// </summary>
+    private string? ConstruirDescripcion() => _tipoSeleccionado switch
+    {
+        TipoActividad.Alimentacion when _alimentosSeleccionados.Any() =>
+            "Consumió: " + string.Join(", ", _categorias
+                .SelectMany(c => c.Alimentos)
+                .Where(a => _alimentosSeleccionados.Contains(a.Id))
+                .Select(a => a.Nombre)),
+
+        TipoActividad.Siesta when _horaInicioSiesta.HasValue && _horaFinSiesta.HasValue =>
+            $"Durmió de {TimeOnly.FromTimeSpan(_horaInicioSiesta.Value):HH:mm} " +
+            $"a {TimeOnly.FromTimeSpan(_horaFinSiesta.Value):HH:mm}",
+
+        TipoActividad.CambioPanal =>
+            $"Cambio por: {_tipoPañal}" +
+            (!string.IsNullOrEmpty(_formulario.Descripcion) ? $" — {_formulario.Descripcion}" : ""),
+
+        TipoActividad.EstadoAnimo =>
+            $"Estado: {DescripcionAnimo(_estadoAnimoSeleccionado)}" +
+            (!string.IsNullOrEmpty(_formulario.Descripcion) ? $" — {_formulario.Descripcion}" : ""),
+
+        _ => _formulario.Descripcion
+    };
+
+    /// <summary>Retorna el color asociado a cada estado de ánimo.</summary>
+    private static Color ObtenerColorAnimo(EstadoAnimo estado) => estado switch
+    {
+        EstadoAnimo.Feliz => Color.Success,
+        EstadoAnimo.Normal => Color.Default,
+        EstadoAnimo.Triste => Color.Info,
+        EstadoAnimo.Irritable => Color.Warning,
+        EstadoAnimo.Enfermo => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <summary>Descripción en español del estado de ánimo.</summary>
+    private static string DescripcionAnimo(EstadoAnimo estado) => estado switch
+    {
+        EstadoAnimo.Feliz => "😊 Feliz",
+        EstadoAnimo.Normal => "😐 Normal",
+        EstadoAnimo.Triste => "😢 Triste",
+        EstadoAnimo.Irritable => "😤 Irritable",
+        EstadoAnimo.Enfermo => "🤒 Enfermo",
+        _ => estado.ToString()
+    };
+
+    /* ─── DTOs y configuración interna ─── */
+
+    private record TipoActividadConfig(TipoActividad Tipo, string Etiqueta, string Icono, Color Color);
+
+    private class NinoResumenDto
+    {
+        public int Id { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+    }
+
+    private class CategoriaConAlimentosDto
+    {
+        public string Nombre { get; set; } = string.Empty;
+        public List<AlimentoResumenDto> Alimentos { get; set; } = [];
+    }
+
+    private class AlimentoResumenDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+    }
+
+    private class ActividadHoyDto
+    {
+        public string NombreNino { get; set; } = string.Empty;
+        public string Tipo { get; set; } = string.Empty;
+        public string Hora { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+    }
+
+    private class ActividadFormularioVM
+    {
+        public string? Descripcion { get; set; }
+    }
+}

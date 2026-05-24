@@ -1,0 +1,306 @@
+@page "/padre/nc/{NcId:int}"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<style>
+    /* ── Estilos de impresión: solo muestra el documento ────────────────── */
+    @@media print {
+        .no-print { display: none !important; }
+        body > * { visibility: hidden; }
+        .invoice-paper, .invoice-paper * { visibility: visible; }
+        .invoice-paper {
+            position: absolute;
+            left: 0; top: 0;
+            width: 100%;
+            box-shadow: none !important;
+            border: none !important;
+            padding: 24px !important;
+        }
+    }
+
+    /* ── Papel del documento ─────────────────────────────────────────────── */
+    .invoice-paper {
+        background: #fff;
+        border: 1px solid #e0e0e0;
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,.08);
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 36px 40px;
+        font-size: 13px;
+        color: #333;
+        line-height: 1.5;
+    }
+
+    /* ── Encabezado — color naranja para notas de crédito ───────────────── */
+    .inv-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding-bottom: 18px;
+        border-bottom: 2px solid #e65100;
+        margin-bottom: 20px;
+    }
+    .inv-company { font-size: 18px; font-weight: 700; color: #e65100; margin-bottom: 4px; }
+    .inv-company-sub { font-size: 12px; color: #666; line-height: 1.6; }
+    .inv-num-block { text-align: right; }
+    .inv-doc-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #888; }
+    .inv-doc-number { font-size: 26px; font-weight: 700; color: #e65100; line-height: 1.1; }
+    .inv-ncf { font-family: 'Courier New', monospace; font-size: 12px; color: #555; }
+
+    /* ── Sección de partes ───────────────────────────────────────────────── */
+    .inv-parties {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .inv-party-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: #888;
+        margin-bottom: 4px;
+    }
+    .inv-party-name { font-weight: 600; font-size: 14px; }
+    .inv-dates td { padding: 2px 0; font-size: 12px; }
+    .inv-dates td:first-child { color: #888; padding-right: 12px; white-space: nowrap; }
+    .inv-dates td:last-child { font-weight: 500; }
+
+    /* ── Títulos de sección ──────────────────────────────────────────────── */
+    .inv-section-title {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: #888;
+        padding: 6px 0 4px;
+        border-bottom: 1px solid #eee;
+        margin: 16px 0 8px;
+    }
+
+    /* ── Tabla de datos ──────────────────────────────────────────────────── */
+    .inv-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-bottom: 4px;
+    }
+    .inv-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f2f2f2;
+        vertical-align: top;
+    }
+    .inv-table td:first-child { color: #888; width: 40%; font-size: 12px; }
+    .inv-table td:last-child { font-weight: 500; }
+
+    /* ── Caja monto ──────────────────────────────────────────────────────── */
+    .inv-amount-box {
+        background: #fff3e0;
+        border: 1px solid #ffb74d;
+        border-radius: 4px;
+        padding: 14px 20px;
+        text-align: center;
+        margin: 16px 0;
+    }
+    .inv-amount-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #bf360c; }
+    .inv-amount-value { font-size: 32px; font-weight: 700; color: #e65100; }
+    .inv-amount-sub   { font-size: 12px; color: #bf360c; margin-top: 4px; }
+</style>
+
+<PageTitle>Nota de crédito @_vm?.NumeroNotaCredito — Guardería</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando nota de crédito..." />
+}
+else if (_vm is null)
+{
+    <MudAlert Severity="Severity.Error">Nota de crédito no encontrada o no tienes acceso.</MudAlert>
+}
+else
+{
+    @* ── Barra de acciones — oculta al imprimir ──────────────────────────── *@
+    <div class="no-print">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <MudButton Variant="Variant.Text"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="@(() => NavManager.NavigateTo($"/padre/factura/{_vm.FacturaId}"))">
+                Volver a factura @_vm.NumeroFacturaOriginal
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Print"
+                       OnClick="Imprimir">
+                Imprimir
+            </MudButton>
+        </MudStack>
+    </div>
+
+    @* ── Documento nota de crédito ───────────────────────────────────────── *@
+    <div class="invoice-paper">
+
+        @* Encabezado: guardería ← → número de NC *@
+        <div class="inv-header">
+            <div>
+                <div class="inv-company">@_vm.NombreGuarderia</div>
+                <div class="inv-company-sub">
+                    @if (!string.IsNullOrWhiteSpace(_vm.RNCGuarderia))
+                    {
+                        <span>RNC: @_vm.RNCGuarderia<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_vm.DireccionGuarderia))
+                    {
+                        <span>@_vm.DireccionGuarderia<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_vm.TelefonoGuarderia))
+                    {
+                        <span>Tel: @_vm.TelefonoGuarderia</span>
+                    }
+                </div>
+            </div>
+            <div class="inv-num-block">
+                <div class="inv-doc-label">Nota de crédito fiscal</div>
+                <div class="inv-doc-number">@_vm.NumeroNotaCredito</div>
+                <div class="inv-ncf">@_vm.NumeroComprobante</div>
+            </div>
+        </div>
+
+        @* Partes: cliente ← → datos factura afectada *@
+        <div class="inv-parties">
+            <div>
+                <div class="inv-party-label">Cliente</div>
+                <div class="inv-party-name">@_vm.NombrePadre</div>
+                @if (!string.IsNullOrWhiteSpace(_vm.RncCedula))
+                {
+                    <div style="color:#666;">RNC/Cédula: @_vm.RncCedula</div>
+                }
+            </div>
+            <div>
+                <table class="inv-dates">
+                    <tr><td>Factura afectada</td><td><strong>@_vm.NumeroFacturaOriginal</strong></td></tr>
+                    <tr><td>NCF Factura</td><td style="font-family:monospace;font-size:12px;">@_vm.NCFOriginal</td></tr>
+                    <tr><td>Total factura</td><td>$@_vm.TotalFactura.ToString("N2")</td></tr>
+                    <tr><td>Fecha de emisión</td><td>@_vm.FechaEmision.ToString("dd/MM/yyyy")</td></tr>
+                </table>
+            </div>
+        </div>
+
+        @* Monto acreditado *@
+        <div class="inv-amount-box">
+            <div class="inv-amount-label">Monto acreditado</div>
+            <div class="inv-amount-value">−$@_vm.Monto.ToString("N2")</div>
+            <div class="inv-amount-sub">@_vm.Motivo</div>
+        </div>
+
+        @* Datos del documento *@
+        <div class="inv-section-title">Datos del documento</div>
+        <table class="inv-table">
+            <tr>
+                <td>NCF Nota de crédito</td>
+                <td style="font-family:monospace;font-size:12px;">@_vm.NumeroComprobante</td>
+            </tr>
+            <tr>
+                <td>Fecha de emisión</td>
+                <td>@_vm.FechaEmision.ToString("dd/MM/yyyy HH:mm")</td>
+            </tr>
+            <tr>
+                <td>Emitida por</td>
+                <td>@_vm.GeneradaPor</td>
+            </tr>
+        </table>
+
+    </div>
+}
+
+@code {
+    /// <summary>ID de la nota de crédito pasado como parámetro de ruta.</summary>
+    [Parameter] public int NcId { get; set; }
+
+    private bool _cargando = true;
+    private NcVm? _vm;
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var padreId = await CurrentUser.GetPadreIdAsync();
+
+            // Verificar que la NC corresponde a una factura del padre autenticado
+            _vm = await Db.NotasCredito
+                .Where(nc => nc.Id == NcId && nc.Factura.PadreId == padreId)
+                .Select(nc => new NcVm
+                {
+                    NumeroNotaCredito     = nc.NumeroNotaCredito,
+                    NumeroComprobante     = nc.NumeroComprobante,
+                    NumeroFacturaOriginal = nc.NumeroFacturaOriginal,
+                    NCFOriginal           = nc.NCFOriginal,
+                    FacturaId             = nc.FacturaId,
+                    TotalFactura          = nc.Factura.Total,
+                    Monto                 = nc.Monto,
+                    Motivo                = nc.Motivo,
+                    FechaEmision          = nc.FechaEmision,
+                    GeneradaPor           = nc.GeneradaPorAdmin.Nombre + " " + nc.GeneradaPorAdmin.Apellido,
+                    NombrePadre           = nc.Factura.Padre.Usuario.Nombre + " " + nc.Factura.Padre.Usuario.Apellido,
+                    RncCedula             = nc.Factura.Padre.DatosFiscales != null
+                                              ? nc.Factura.Padre.DatosFiscales.RncCedula : null,
+                    NombreGuarderia       = ""
+                })
+                .FirstOrDefaultAsync();
+
+            if (_vm is not null)
+            {
+                // Datos de la guardería desde configuración
+                var cfgGuarderia = await Db.Configuraciones
+                    .Where(c => c.Clave.StartsWith("Guarderia."))
+                    .Select(c => new { c.Clave, c.Valor })
+                    .ToListAsync();
+
+                var cfg = cfgGuarderia.ToDictionary(x => x.Clave, x => x.Valor);
+                string CfgVal(string key, string fb = "") =>
+                    cfg.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : fb;
+
+                _vm.NombreGuarderia    = CfgVal("Guarderia.Nombre",    "Guardería");
+                _vm.RNCGuarderia       = CfgVal("Guarderia.RNC");
+                _vm.DireccionGuarderia = CfgVal("Guarderia.Direccion");
+                _vm.TelefonoGuarderia  = CfgVal("Guarderia.Telefono");
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar la nota de crédito: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task Imprimir() => await JS.InvokeVoidAsync("window.print");
+
+    private class NcVm
+    {
+        public string NumeroNotaCredito { get; set; } = string.Empty;
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NumeroFacturaOriginal { get; set; } = string.Empty;
+        public string NCFOriginal { get; set; } = string.Empty;
+        public int FacturaId { get; set; }
+        public decimal TotalFactura { get; set; }
+        public decimal Monto { get; set; }
+        public string Motivo { get; set; } = string.Empty;
+        public DateTime FechaEmision { get; set; }
+        public string GeneradaPor { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string? RncCedula { get; set; }
+        public string NombreGuarderia { get; set; } = string.Empty;
+        public string RNCGuarderia { get; set; } = string.Empty;
+        public string DireccionGuarderia { get; set; } = string.Empty;
+        public string TelefonoGuarderia { get; set; } = string.Empty;
+    }
+}

@@ -1,0 +1,339 @@
+@page "/padre/reporte-diario/{NinoId:int}"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+
+<PageTitle>Reporte Diario — Guardería</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando reporte..." />
+}
+else if (_nino is null)
+{
+    <MudAlert Severity="Severity.Error">Niño no encontrado.</MudAlert>
+}
+else
+{
+    @* Encabezado con datos del niño *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+        <MudAvatar Color="Color.Primary" Size="Size.Medium">@_nino.Nombre[0]</MudAvatar>
+        <div>
+            <MudText Typo="Typo.h5" Class="fw-bold mb-0">@_nino.NombreCompleto</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @_nino.Grupo — @_nino.EdadMeses meses
+            </MudText>
+        </div>
+    </MudStack>
+
+    @* Selector de fecha en su propia fila, abre como diálogo para no tapar el contenido *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+                       Variant="Variant.Outlined"
+                       Size="Size.Small"
+                       OnClick="@(() => CambiarDia(-1))"
+                       Disabled="@(_cargando)" />
+        <MudDatePicker Date="_fecha"
+                       DateChanged="OnFechaChanged"
+                       Label="Fecha del reporte"
+                       Variant="Variant.Outlined"
+                       PickerVariant="PickerVariant.Dialog"
+                       MaxDate="DateTime.Today"
+                       DateFormat="dd/MM/yyyy"
+                       Style="max-width: 220px;" />
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                       Variant="Variant.Outlined"
+                       Size="Size.Small"
+                       OnClick="@(() => CambiarDia(1))"
+                       Disabled="@(_cargando || _fecha >= DateTime.Today)" />
+        <MudChip T="string" Color="Color.Primary" Variant="Variant.Text"
+                 OnClick="@(() => OnFechaChanged(DateTime.Today))">
+            Hoy
+        </MudChip>
+    </MudStack>
+
+    @* Estado de asistencia del día *@
+    <MudCard Class="mb-4">
+        <MudCardContent Class="py-3">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Schedule" Color="Color.Primary" />
+                    <div>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Asistencia</MudText>
+                        @if (_asistencia is not null)
+                        {
+                            <MudText Typo="Typo.body1">
+                                @if (_asistencia.HoraEntrada.HasValue)
+                                {
+                                    <span>Entrada: <strong>@_asistencia.HoraEntrada.Value.ToString("HH:mm")</strong></span>
+                                }
+                                @if (_asistencia.HoraSalida.HasValue)
+                                {
+                                    <span class="ms-3">Salida: <strong>@_asistencia.HoraSalida.Value.ToString("HH:mm")</strong></span>
+                                }
+                            </MudText>
+                            @if (!string.IsNullOrEmpty(_asistencia.ObservacionAusencia))
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    Observación: @_asistencia.ObservacionAusencia
+                                </MudText>
+                            }
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Sin registro para este día</MudText>
+                        }
+                    </div>
+                </MudStack>
+                @if (_asistencia is not null)
+                {
+                    <MudChip T="string"
+                             Color="@ObtenerColorAsistencia(_asistencia.EstadoAsistencia)"
+                             Size="Size.Medium">
+                        @_asistencia.EstadoAsistencia
+                    </MudChip>
+                }
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+
+    @* Timeline de actividades del día *@
+    @if (_actividades.Any())
+    {
+        <MudText Typo="Typo.h6" Class="mb-3">
+            Actividades del día (@_actividades.Count)
+        </MudText>
+
+        <MudTimeline TimelinePosition="TimelinePosition.Start">
+            @foreach (var act in _actividades)
+            {
+                <MudTimelineItem Color="@ObtenerColorActividad(act.Tipo)"
+                                 Icon="@ObtenerIconoActividad(act.Tipo)"
+                                 Size="Size.Medium">
+                    <MudCard Outlined="true">
+                        <MudCardContent Class="py-2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                <div>
+                                    <MudText Typo="Typo.subtitle2">
+                                        @ObtenerEtiquetaActividad(act.Tipo)
+                                    </MudText>
+                                    @if (!string.IsNullOrEmpty(act.Descripcion))
+                                    {
+                                        <MudText Typo="Typo.body2">@act.Descripcion</MudText>
+                                    }
+                                    @* Mostrar alimentos si es actividad de alimentación *@
+                                    @if (act.Alimentos.Any())
+                                    {
+                                        <MudText Typo="Typo.body2">
+                                            @string.Join(", ", act.Alimentos)
+                                        </MudText>
+                                    }
+                                </div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @act.Hora.ToString("HH:mm")
+                                </MudText>
+                            </MudStack>
+                        </MudCardContent>
+                    </MudCard>
+                </MudTimelineItem>
+            }
+        </MudTimeline>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">
+            No hay actividades registradas para @_nino.Nombre el @_fecha?.ToString("dd/MM/yyyy").
+        </MudAlert>
+    }
+
+    @* Horas extra del día si aplica *@
+    @if (_asistencia?.HorasExtra?.Any() == true)
+    {
+        <MudCard Class="mt-4">
+            <MudCardContent Class="py-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Timer" Color="Color.Warning" />
+                    <div>
+                        <MudText Typo="Typo.body2">
+                            <strong>Horas extra:</strong>
+                            @_asistencia.HorasExtra.Sum(h => h.MinutosExtra) minutos —
+                            <strong>$@_asistencia.HorasExtra.Sum(h => h.CostoCalculado).ToString("N2")</strong>
+                        </MudText>
+                    </div>
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+    }
+}
+
+@code {
+    /// <summary>ID del niño a mostrar, tomado de la URL.</summary>
+    [Parameter] public int NinoId { get; set; }
+
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private DateTime? _fecha = DateTime.Today;
+
+    /* ─── Datos ─── */
+    private NinoResumenDto? _nino;
+    private AsistenciaResumenDto? _asistencia;
+    private List<ActividadDetalleDto> _actividades = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarNino();
+        await CargarReporte();
+    }
+
+    /// <summary>Carga los datos básicos del niño.</summary>
+    private async Task CargarNino()
+    {
+        var nino = await Db.Ninos
+            .Include(n => n.Grupo)
+            .FirstOrDefaultAsync(n => n.Id == NinoId);
+
+        if (nino is null) return;
+
+        _nino = new NinoResumenDto
+        {
+            Nombre = nino.Nombre,
+            NombreCompleto = nino.Nombre + " " + nino.Apellido,
+            Grupo = nino.Grupo?.Nombre ?? "Sin grupo",
+            EdadMeses = CalculadoraHoras.EdadEnMeses(DateOnly.FromDateTime(nino.FechaNacimiento))
+        };
+    }
+
+    /// <summary>Carga la asistencia y actividades del día seleccionado.</summary>
+    private async Task CargarReporte()
+    {
+        if (!_fecha.HasValue) return;
+
+        _cargando = true;
+        var fechaOnly = DateOnly.FromDateTime(_fecha.Value);
+
+        try
+        {
+            // Asistencia del día con horas extra
+            var asistencia = await Db.Asistencias
+                .Include(a => a.HoraExtra)
+                .FirstOrDefaultAsync(a => a.NinoId == NinoId && a.Fecha == fechaOnly);
+
+            _asistencia = asistencia is null ? null : new AsistenciaResumenDto
+            {
+                EstadoAsistencia = asistencia.Estado,
+                HoraEntrada = asistencia.HoraEntrada,
+                HoraSalida = asistencia.HoraSalida,
+                ObservacionAusencia = asistencia.ObservacionAusencia,
+                HorasExtra = asistencia.HoraExtra is not null ? [asistencia.HoraExtra] : null
+            };
+
+            // Actividades del día con sus alimentos (si aplica)
+            var actividadesDb = await Db.Actividades
+                .Include(a => a.AlimentosDados)
+                    .ThenInclude(aa => aa.Alimento)
+                .Where(a => a.NinoId == NinoId && a.Fecha == fechaOnly)
+                .OrderBy(a => a.Hora)
+                .ToListAsync();
+
+            _actividades = actividadesDb.Select(a => new ActividadDetalleDto
+            {
+                Tipo = a.Tipo,
+                Hora = a.Hora,
+                Descripcion = a.Descripcion,
+                Alimentos = a.AlimentosDados?
+                    .Select(aa => aa.Alimento.Nombre)
+                    .ToList() ?? []
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar el reporte: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Recarga el reporte cuando se cambia la fecha.</summary>
+    private async Task OnFechaChanged(DateTime? nuevaFecha)
+    {
+        _fecha = nuevaFecha;
+        await CargarReporte();
+    }
+
+    /// <summary>Avanza o retrocede un día en el reporte.</summary>
+    private async Task CambiarDia(int dias)
+    {
+        if (_fecha.HasValue)
+            await OnFechaChanged(_fecha.Value.AddDays(dias));
+    }
+
+    /* ─── Helpers de presentación ─── */
+
+    private static Color ObtenerColorAsistencia(EstadoAsistencia estado) => estado switch
+    {
+        EstadoAsistencia.Presente => Color.Success,
+        EstadoAsistencia.Ausente => Color.Error,
+        EstadoAsistencia.TardanzaEntrada => Color.Warning,
+        EstadoAsistencia.SalidaTemprana => Color.Info,
+        _ => Color.Default
+    };
+
+    private static Color ObtenerColorActividad(TipoActividad tipo) => tipo switch
+    {
+        TipoActividad.Alimentacion => Color.Success,
+        TipoActividad.Siesta => Color.Info,
+        TipoActividad.CambioPanal => Color.Secondary,
+        TipoActividad.Incidente => Color.Error,
+        TipoActividad.EstadoAnimo => Color.Warning,
+        _ => Color.Default
+    };
+
+    private static string ObtenerIconoActividad(TipoActividad tipo) => tipo switch
+    {
+        TipoActividad.Alimentacion => Icons.Material.Filled.Restaurant,
+        TipoActividad.Siesta => Icons.Material.Filled.Bedtime,
+        TipoActividad.CambioPanal => Icons.Material.Filled.BabyChangingStation,
+        TipoActividad.Incidente => Icons.Material.Filled.Emergency,
+        TipoActividad.EstadoAnimo => Icons.Material.Filled.SentimentSatisfied,
+        _ => Icons.Material.Filled.Event
+    };
+
+    private static string ObtenerEtiquetaActividad(TipoActividad tipo) => tipo switch
+    {
+        TipoActividad.Alimentacion => "Alimentación",
+        TipoActividad.Siesta => "Siesta",
+        TipoActividad.CambioPanal => "Cambio de pañal",
+        TipoActividad.Incidente => "Incidente",
+        TipoActividad.EstadoAnimo => "Estado de ánimo",
+        _ => tipo.ToString()
+    };
+
+    /* ─── DTOs del componente ─── */
+
+    private class NinoResumenDto
+    {
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Grupo { get; set; } = string.Empty;
+        public int EdadMeses { get; set; }
+    }
+
+    private class AsistenciaResumenDto
+    {
+        public EstadoAsistencia EstadoAsistencia { get; set; }
+        public TimeOnly? HoraEntrada { get; set; }
+        public TimeOnly? HoraSalida { get; set; }
+        public string? ObservacionAusencia { get; set; }
+        public List<HoraExtra>? HorasExtra { get; set; }
+    }
+
+    private class ActividadDetalleDto
+    {
+        public TipoActividad Tipo { get; set; }
+        public TimeOnly Hora { get; set; }
+        public string? Descripcion { get; set; }
+        public List<string> Alimentos { get; set; } = [];
+    }
+}

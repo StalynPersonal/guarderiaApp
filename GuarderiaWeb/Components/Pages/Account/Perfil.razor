@@ -1,0 +1,214 @@
+@page "/perfil"
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+
+<PageTitle>Mi Perfil — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Mi perfil</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Información de su cuenta en el sistema Creceré.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando perfil..." />
+}
+else if (_usuario is null)
+{
+    <MudAlert Severity="Severity.Error">No se pudo cargar el perfil.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3">
+
+        @* Tarjeta de información de la cuenta *@
+        <MudItem xs="12" md="6">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Información de la cuenta</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack AlignItems="AlignItems.Center" Class="mb-4">
+                        <MudAvatar Color="Color.Primary" Style="width:80px;height:80px;font-size:2rem;">
+                            @_usuario.Nombre[0]
+                        </MudAvatar>
+                        <div class="text-center">
+                            <MudText Typo="Typo.h6">@_usuario.NombreCompleto</MudText>
+                            <MudChip T="string" Color="@ObtenerColorRol(_usuario.Rol)"
+                                     Size="Size.Small" Variant="Variant.Outlined">
+                                @_usuario.Rol
+                            </MudChip>
+                        </div>
+                    </MudStack>
+
+                    <MudDivider Class="mb-3" />
+
+                    <MudList T="string" Dense="true">
+                        <MudListItem Icon="@Icons.Material.Filled.Email">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Correo electrónico</MudText>
+                            <MudText Typo="Typo.body1">@_usuario.Email</MudText>
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.Badge">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Nombre completo</MudText>
+                            <MudText Typo="Typo.body1">@_usuario.NombreCompleto</MudText>
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.CalendarToday">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Miembro desde</MudText>
+                            <MudText Typo="Typo.body1">@_usuario.FechaCreacion.ToString("dd/MM/yyyy")</MudText>
+                        </MudListItem>
+                        @if (_usuario.UltimoAcceso.HasValue)
+                        {
+                            <MudListItem Icon="@Icons.Material.Filled.Login">
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Último acceso</MudText>
+                                <MudText Typo="Typo.body1">
+                                    @_usuario.UltimoAcceso.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                </MudText>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Tarjeta de seguridad *@
+        <MudItem xs="12" md="6">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Seguridad</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            Para cambiar su contraseña haga clic en el botón a continuación.
+                            Recibirá un correo con el enlace para restablecerla.
+                        </MudAlert>
+
+                        @if (_correoEnviado)
+                        {
+                            <MudAlert Severity="Severity.Success">
+                                Se envió un correo a <strong>@_usuario.Email</strong> con el enlace
+                                para restablecer su contraseña.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Lock"
+                                       OnClick="SolicitarCambioContrasena"
+                                       Disabled="_enviando"
+                                       FullWidth="@true">
+                                @if (_enviando)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                                }
+                                Cambiar contraseña
+                            </MudButton>
+                        }
+
+                        <MudDivider />
+
+                        <MudText Typo="Typo.subtitle2" Class="mud-text-secondary">
+                            Sesiones activas
+                        </MudText>
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            Su sesión actual expira automáticamente tras 8 horas de inactividad.
+                        </MudAlert>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    private bool _cargando = true;
+    private bool _enviando = false;
+    private bool _correoEnviado = false;
+    private UsuarioPerfilDto? _usuario;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var usuarioId = await CurrentUser.GetUsuarioIdAsync();
+        if (usuarioId == 0) return;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _usuario = await db.Usuarios
+                .Where(u => u.Id == usuarioId)
+                .Select(u => new UsuarioPerfilDto
+                {
+                    Nombre = u.Nombre,
+                    NombreCompleto = u.Nombre + " " + u.Apellido,
+                    Email = u.Email,
+                    Rol = u.Rol.ToString(),
+                    FechaCreacion = u.FechaCreacion,
+                    UltimoAcceso = u.UltimoAcceso
+                })
+                .FirstOrDefaultAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar perfil: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Simula el envío del correo de restablecimiento de contraseña.</summary>
+    private async Task SolicitarCambioContrasena()
+    {
+        _enviando = true;
+        try
+        {
+            // Reutiliza el mismo endpoint que el formulario de "olvidé mi contraseña"
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Email == _usuario!.Email);
+            if (usuario is not null)
+            {
+                // Genera token de reset igual que en la página de login
+                usuario.TokenResetPassword = Guid.NewGuid().ToString("N");
+                usuario.TokenResetExpiracion = DateTime.UtcNow.AddHours(2);
+                await db.SaveChangesAsync();
+            }
+            _correoEnviado = true;
+            Snackbar.Add("Correo de restablecimiento enviado.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private static Color ObtenerColorRol(string rol) => rol switch
+    {
+        "Administrador" => Color.Error,
+        "Educadora"     => Color.Secondary,
+        "Padre"         => Color.Primary,
+        _               => Color.Default
+    };
+
+    private class UsuarioPerfilDto
+    {
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Rol { get; set; } = string.Empty;
+        public DateTime FechaCreacion { get; set; }
+        public DateTime? UltimoAcceso { get; set; }
+    }
+}

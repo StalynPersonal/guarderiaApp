@@ -1,0 +1,593 @@
+@page "/admin/pagos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject IPagoService PagoService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject ICurrentUserService CurrentUser
+@inject NavigationManager NavManager
+
+<PageTitle>Validar Pagos — Administrador</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-3 fw-bold">Validar pagos</MudText>
+
+@* ── Barra de búsqueda y filtros de fecha ───────────────────────────── *@
+<MudPaper Elevation="1" Class="pa-3 mb-4">
+    <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+        <MudItem xs="12" sm="5">
+            <MudTextField @bind-Value="_busqueda"
+                          Label="Buscar"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Clearable="@true"
+                          Dense="@true"
+                          Placeholder="Padre, # pago, # factura, NCF..." />
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudDatePicker @bind-Date="_fechaDesde"
+                           Label="Desde"
+                           Variant="Variant.Outlined"
+                           DateFormat="dd/MM/yyyy"
+                           Clearable="@true" />
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudDatePicker @bind-Date="_fechaHasta"
+                           Label="Hasta"
+                           Variant="Variant.Outlined"
+                           DateFormat="dd/MM/yyyy"
+                           Clearable="@true" />
+        </MudItem>
+        <MudItem xs="12" sm="1">
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Secondary"
+                       OnClick="LimpiarFiltros">
+                Limpiar
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@* Pestañas: pendientes / historial *@
+<MudTabs Elevation="2" Rounded="true" Class="mb-4" TabPanelClass="pa-4">
+
+    @* Pestaña de comprobantes pendientes *@
+    <MudTabPanel Text="Pendientes"
+                 Icon="@Icons.Material.Filled.Pending"
+                 BadgeData="@_pendientesFiltrados.Count"
+                 BadgeColor="Color.Warning">
+
+        @if (_cargandoPendientes)
+        {
+            <LoadingSpinner Visible="true" Mensaje="Cargando comprobantes..." />
+        }
+        else if (_pendientesFiltrados.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success" Class="mt-4">
+                @(_pendientes.Count == 0
+                    ? "No hay comprobantes pendientes de validación."
+                    : "No hay resultados para los filtros aplicados.")
+            </MudAlert>
+        }
+        else
+        {
+            <MudGrid Spacing="3" Class="mt-2">
+                @foreach (var pago in _pendientesFiltrados)
+                {
+                    <MudItem xs="12" md="6" lg="4">
+                        <MudCard Outlined="true">
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">@pago.NombrePadre</MudText>
+                                    <MudStack Row="true" Spacing="1" Class="mt-1" Wrap="Wrap.Wrap">
+                                        @if (!string.IsNullOrEmpty(pago.NumeroPago))
+                                        {
+                                            <MudChip T="string" Color="Color.Info" Size="Size.Small">
+                                                @pago.NumeroPago
+                                            </MudChip>
+                                        }
+                                        @if (!string.IsNullOrEmpty(pago.NumeroFactura))
+                                        {
+                                            <MudChip T="string" Color="Color.Secondary" Size="Size.Small">
+                                                Factura: @pago.NumeroFactura
+                                            </MudChip>
+                                        }
+                                    </MudStack>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
+                                        NCF: @pago.NumeroComprobante
+                                    </MudText>
+                                </CardHeaderContent>
+                                <CardHeaderActions>
+                                    <MudChip T="string" Color="Color.Primary" Size="Size.Small">
+                                        $@pago.Monto.ToString("N2")
+                                    </MudChip>
+                                </CardHeaderActions>
+                            </MudCardHeader>
+                            <MudCardContent Class="pt-0">
+                                <MudStack Spacing="1">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudIcon Icon="@Icons.Material.Filled.ChildCare" Size="Size.Small" />
+                                        <MudText Typo="Typo.body2">@pago.NombreNino</MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Size="Size.Small" />
+                                        <MudText Typo="Typo.body2">@pago.MetodoPago — Ref: @pago.Referencia</MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" />
+                                        <MudText Typo="Typo.body2">Subido: @pago.FechaSubida.ToString("dd/MM/yyyy HH:mm")</MudText>
+                                    </MudStack>
+                                </MudStack>
+                            </MudCardContent>
+                            <MudCardActions>
+                                @* Botón para ver el comprobante en una nueva pestaña *@
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Text"
+                                           Color="Color.Info"
+                                           StartIcon="@Icons.Material.Filled.Visibility"
+                                           OnClick="@(() => VerComprobante(pago.PagoId))">
+                                    Ver comprobante
+                                </MudButton>
+                                <MudSpacer />
+                                @* Botón de rechazo *@
+                                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               Title="Rechazar"
+                                               Disabled="_procesando"
+                                               OnClick="@(() => RechazarPago(pago))" />
+                                @* Botón de aprobación *@
+                                <MudIconButton Icon="@Icons.Material.Filled.Check"
+                                               Color="Color.Success"
+                                               Size="Size.Small"
+                                               Title="Aprobar"
+                                               Disabled="_procesando"
+                                               OnClick="@(() => AprobarPago(pago))" />
+                            </MudCardActions>
+                        </MudCard>
+                    </MudItem>
+                }
+            </MudGrid>
+        }
+    </MudTabPanel>
+
+    @* Pestaña del historial de pagos validados *@
+    <MudTabPanel Text="Historial" Icon="@Icons.Material.Filled.History">
+        @if (_cargandoHistorial)
+        {
+            <LoadingSpinner Visible="true" Mensaje="Cargando historial..." />
+        }
+        else
+        {
+            <MudDataGrid T="PagoHistorialDto"
+                         Items="@_historialFiltrado"
+                         SortMode="SortMode.Multiple"
+                         Hover="true"
+                         Striped="true"
+                         Dense="true"
+                         Class="mt-2">
+                <Columns>
+                    <PropertyColumn Property="x => x.NumeroPago" Title="# Pago" Sortable="true" />
+                    <PropertyColumn Property="x => x.NumeroFactura" Title="# Factura" Sortable="true" />
+                    <PropertyColumn Property="x => x.NombrePadre" Title="Padre" Sortable="true" />
+                    <PropertyColumn Property="x => x.NumeroComprobante" Title="NCF Factura" Sortable="true" />
+                    <PropertyColumn Property="x => x.Monto" Title="Monto" Format="N2" Sortable="true" />
+                    <PropertyColumn Property="x => x.MetodoPago" Title="Método" Sortable="false" />
+                    <PropertyColumn Property="x => x.FechaPago" Title="Fecha pago" Format="dd/MM/yyyy" Sortable="true" />
+                    <TemplateColumn Title="Estado">
+                        <CellTemplate>
+                            <MudChip T="string"
+                                     Color="@(context.Item.Rechazado ? Color.Error : Color.Success)"
+                                     Size="Size.Small">
+                                @(context.Item.Rechazado ? "Rechazado" : "Aprobado")
+                            </MudChip>
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <PropertyColumn Property="x => x.ValidadoPor" Title="Validado por" Sortable="false" />
+                    <TemplateColumn Title="" Sortable="false">
+                        <CellTemplate>
+                            <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                           Size="Size.Small"
+                                           Color="Color.Primary"
+                                           Title="Ver detalle"
+                                           OnClick="@(() => AbrirDetallePago(context.Item))" />
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+                <PagerContent>
+                    <MudDataGridPager T="PagoHistorialDto" PageSizeOptions="new int[] { 10, 25, 50 }" />
+                </PagerContent>
+            </MudDataGrid>
+        }
+    </MudTabPanel>
+
+</MudTabs>
+
+@* Diálogo para agregar nota de rechazo *@
+<MudDialog @bind-Visible="_dialogoRechazoVisible">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" Class="me-2" />
+            Rechazar comprobante
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Class="mb-3">
+            Está rechazando el comprobante de <strong>@_pagoARechazar?.NombrePadre</strong>.
+            Por favor indique el motivo del rechazo para notificar al padre.
+        </MudText>
+        <MudTextField @bind-Value="_motivoRechazo"
+                      Label="Motivo del rechazo"
+                      Variant="Variant.Outlined"
+                      Lines="3"
+                      FullWidth="@true"
+                      Placeholder="Ej: El comprobante no es legible, la referencia no coincide, etc." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogoRechazoVisible = false)" Variant="Variant.Text">Cancelar</MudButton>
+        <MudButton OnClick="ConfirmarRechazo"
+                   Variant="Variant.Filled"
+                   Color="Color.Error"
+                   Disabled="_procesando">
+            @if (_procesando)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+            }
+            Rechazar pago
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ── Diálogo: detalle de pago del historial ──────────────────────────── *@
+<MudDialog @bind-Visible="_dialogoDetalleVisible">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Receipt" Class="me-2" />
+            Detalle del pago
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_pagoDetalle is not null)
+        {
+            <MudStack Spacing="2">
+                <MudGrid Spacing="1">
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary"># Pago</MudText>
+                        <MudChip T="string" Color="Color.Info" Size="Size.Small">@_pagoDetalle.NumeroPago</MudChip></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary"># Factura</MudText>
+                        <MudChip T="string" Color="Color.Secondary" Size="Size.Small">@_pagoDetalle.NumeroFactura</MudChip></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">NCF Factura</MudText>
+                        <MudText Typo="Typo.body2" Class="fw-bold font-monospace">@_pagoDetalle.NumeroComprobante</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Padre</MudText>
+                        <MudText Typo="Typo.body2" Class="fw-bold">@_pagoDetalle.NombrePadre</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Monto</MudText>
+                        <MudText Typo="Typo.body2" Class="fw-bold">$@_pagoDetalle.Monto.ToString("N2")</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Método</MudText>
+                        <MudText Typo="Typo.body2">@_pagoDetalle.MetodoPago</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Referencia</MudText>
+                        <MudText Typo="Typo.body2">@(_pagoDetalle.Referencia ?? "—")</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Fecha pago</MudText>
+                        <MudText Typo="Typo.body2">@_pagoDetalle.FechaPago.ToString("dd/MM/yyyy HH:mm")</MudText></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Estado</MudText>
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(_pagoDetalle.Rechazado ? Color.Error : Color.Success)">
+                            @(_pagoDetalle.Rechazado ? "Rechazado" : "Aprobado")
+                        </MudChip></MudItem>
+                    <MudItem xs="6"><MudText Typo="Typo.caption" Class="mud-text-secondary">Validado por</MudText>
+                        <MudText Typo="Typo.body2">@(_pagoDetalle.ValidadoPor ?? "—")</MudText></MudItem>
+                    @if (!string.IsNullOrWhiteSpace(_pagoDetalle.MotivoRechazo))
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Error" Dense="true">
+                                Motivo de rechazo: @_pagoDetalle.MotivoRechazo
+                            </MudAlert>
+                        </MudItem>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_pagoDetalle.Notas))
+                    {
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Notas del admin</MudText>
+                            <MudText Typo="Typo.body2">@_pagoDetalle.Notas</MudText>
+                        </MudItem>
+                    }
+                </MudGrid>
+                @if (_pagoDetalle.TieneComprobante)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Info"
+                               StartIcon="@Icons.Material.Filled.Visibility"
+                               FullWidth="@true"
+                               OnClick="@(() => VerComprobantePago(_pagoDetalle.PagoId))">
+                        Ver comprobante adjunto
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Receipt"
+                           FullWidth="@true"
+                           OnClick="@(() => NavManager.NavigateTo($"/admin/recibo/{_pagoDetalle.PagoId}"))">
+                    Ver recibo de pago
+                </MudButton>
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogoDetalleVisible = false)">Cerrar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargandoPendientes = true;
+    private bool _cargandoHistorial = true;
+    private bool _procesando = false;
+
+    /* ─── Filtros ─── */
+    private string _busqueda = string.Empty;
+    private DateTime? _fechaDesde;
+    private DateTime? _fechaHasta;
+
+    /* ─── Datos ─── */
+    private List<PagoPendienteDto> _pendientes = [];
+    private List<PagoHistorialDto> _historial = [];
+
+    /// <summary>Lista filtrada de pendientes según búsqueda y fechas.</summary>
+    private List<PagoPendienteDto> _pendientesFiltrados =>
+        _pendientes.Where(p =>
+        {
+            // Filtro de texto
+            if (!string.IsNullOrWhiteSpace(_busqueda))
+            {
+                var b = _busqueda.Trim().ToLowerInvariant();
+                if (!p.NombrePadre.ToLowerInvariant().Contains(b)
+                    && !p.NumeroPago.ToLowerInvariant().Contains(b)
+                    && !p.NumeroFactura.ToLowerInvariant().Contains(b)
+                    && !p.NumeroComprobante.ToLowerInvariant().Contains(b))
+                    return false;
+            }
+            // Filtro de fecha (fecha de subida)
+            if (_fechaDesde.HasValue && p.FechaSubida.Date < _fechaDesde.Value.Date) return false;
+            if (_fechaHasta.HasValue && p.FechaSubida.Date > _fechaHasta.Value.Date) return false;
+            return true;
+        }).ToList();
+
+    /// <summary>Lista filtrada del historial según búsqueda y fechas.</summary>
+    private List<PagoHistorialDto> _historialFiltrado =>
+        _historial.Where(p =>
+        {
+            // Filtro de texto
+            if (!string.IsNullOrWhiteSpace(_busqueda))
+            {
+                var b = _busqueda.Trim().ToLowerInvariant();
+                if (!p.NombrePadre.ToLowerInvariant().Contains(b)
+                    && !p.NumeroPago.ToLowerInvariant().Contains(b)
+                    && !p.NumeroFactura.ToLowerInvariant().Contains(b)
+                    && !p.NumeroComprobante.ToLowerInvariant().Contains(b))
+                    return false;
+            }
+            // Filtro de fecha (fecha del pago)
+            if (_fechaDesde.HasValue && p.FechaPago.Date < _fechaDesde.Value.Date) return false;
+            if (_fechaHasta.HasValue && p.FechaPago.Date > _fechaHasta.Value.Date) return false;
+            return true;
+        }).ToList();
+
+    /* ─── Diálogo de rechazo ─── */
+    private bool _dialogoRechazoVisible = false;
+    private PagoPendienteDto? _pagoARechazar;
+    private string? _motivoRechazo;
+
+    /* ─── Diálogo de detalle de pago (historial) ─── */
+    private bool _dialogoDetalleVisible = false;
+    private PagoHistorialDto? _pagoDetalle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Cargar ambas listas en paralelo al iniciar
+        await CargarPendientesAsync();
+        await CargarHistorialAsync();
+    }
+
+    /// <summary>Carga los comprobantes que aún no tienen validación.</summary>
+    private async Task CargarPendientesAsync()
+    {
+        _cargandoPendientes = true;
+        try
+        {
+            _pendientes = await Db.Pagos
+                .Include(p => p.Factura)
+                    .ThenInclude(f => f.Padre)
+                    .ThenInclude(pa => pa.Usuario)
+                .Include(p => p.Factura.Nino)
+                .Where(p => p.ValidadoPorAdminId == null && !p.Rechazado)
+                .OrderBy(p => p.FechaPago)
+                .Select(p => new PagoPendienteDto
+                {
+                    PagoId            = p.Id,
+                    FacturaId         = p.FacturaId,
+                    NumeroPago        = p.NumeroPago,
+                    NumeroFactura     = p.Factura.NumeroFactura,
+                    NombrePadre       = p.Factura.Padre.Usuario.Nombre + " " + p.Factura.Padre.Usuario.Apellido,
+                    NombreNino        = p.Factura.Nino.Nombre + " " + p.Factura.Nino.Apellido,
+                    NumeroComprobante = p.Factura.NumeroComprobante,
+                    Monto             = p.Monto,
+                    MetodoPago        = p.MetodoPago,
+                    Referencia        = p.ReferenciaBancaria ?? "—",
+                    FechaSubida       = p.FechaPago
+                })
+                .ToListAsync();
+        }
+        finally
+        {
+            _cargandoPendientes = false;
+        }
+    }
+
+    /// <summary>Carga el historial de pagos ya procesados (aprobados y rechazados).</summary>
+    private async Task CargarHistorialAsync()
+    {
+        _cargandoHistorial = true;
+        try
+        {
+            _historial = await Db.Pagos
+                .Include(p => p.Factura.Padre.Usuario)
+                .Include(p => p.ValidadoPorAdmin)
+                .Where(p => p.ValidadoPorAdminId != null || p.Rechazado)
+                .OrderByDescending(p => p.FechaValidacion ?? p.FechaPago)
+                .Take(200) // Limitar el historial para no sobrecargar la pantalla
+                .Select(p => new PagoHistorialDto
+                {
+                    PagoId            = p.Id,
+                    NumeroPago        = p.NumeroPago,
+                    NumeroFactura     = p.Factura.NumeroFactura,
+                    NombrePadre       = p.Factura.Padre.Usuario.Nombre + " " + p.Factura.Padre.Usuario.Apellido,
+                    NumeroComprobante = p.Factura.NumeroComprobante,
+                    Monto             = p.Monto,
+                    MetodoPago        = p.MetodoPago,
+                    Referencia        = p.ReferenciaBancaria,
+                    FechaPago         = p.FechaPago,
+                    Rechazado         = p.Rechazado,
+                    ValidadoPor       = p.ValidadoPorAdmin != null
+                                          ? p.ValidadoPorAdmin.Nombre + " " + p.ValidadoPorAdmin.Apellido
+                                          : null,
+                    MotivoRechazo     = p.MotivoRechazo,
+                    Notas             = p.Notas,
+                    // Subquery EXISTS — no carga los bytes, solo verifica si la fila existe
+                    TieneComprobante  = Db.PagosComprobantes.Any(c => c.PagoId == p.Id)
+                })
+                .ToListAsync();
+        }
+        finally
+        {
+            _cargandoHistorial = false;
+        }
+    }
+
+    /// <summary>Abre el comprobante (pendiente) en una nueva pestaña del navegador.</summary>
+    private async Task VerComprobante(int pagoId)
+    {
+        await JS.InvokeVoidAsync("open", $"/api/files/comprobante/{pagoId}", "_blank");
+    }
+
+    /// <summary>Abre el diálogo de detalle de un pago del historial.</summary>
+    private void AbrirDetallePago(PagoHistorialDto pago)
+    {
+        _pagoDetalle = pago;
+        _dialogoDetalleVisible = true;
+    }
+
+    /// <summary>Abre el comprobante de un pago del historial en una nueva pestaña.</summary>
+    private async Task VerComprobantePago(int pagoId)
+    {
+        await JS.InvokeVoidAsync("open", $"/api/files/comprobante/{pagoId}", "_blank");
+    }
+
+    /// <summary>Aprueba el pago y notifica al padre.</summary>
+    private async Task AprobarPago(PagoPendienteDto pago)
+    {
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, "¿Aprobar comprobante?" },
+            { x => x.Mensaje, $"Se marcará la factura de {pago.NombrePadre} como pagada. Esta acción no se puede deshacer." },
+            { x => x.TextoBoton, "Aprobar pago" },
+            { x => x.ColorBoton, Color.Success }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+
+        if (resultado is { Canceled: false })
+        {
+            _procesando = true;
+            try
+            {
+                var adminId = await CurrentUser.GetUsuarioIdAsync();
+                await PagoService.ValidarPagoAsync(pago.PagoId, adminId);
+                Snackbar.Add("Pago aprobado. El padre fue notificado.", Severity.Success);
+                await CargarPendientesAsync();
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error al aprobar: {ex.Message}", Severity.Error);
+            }
+            finally
+            {
+                _procesando = false;
+            }
+        }
+    }
+
+    /// <summary>Abre el diálogo de rechazo con campo para motivo.</summary>
+    private void RechazarPago(PagoPendienteDto pago)
+    {
+        _pagoARechazar = pago;
+        _motivoRechazo = null;
+        _dialogoRechazoVisible = true;
+    }
+
+    /// <summary>Confirma el rechazo con el motivo ingresado.</summary>
+    private async Task ConfirmarRechazo()
+    {
+        if (_pagoARechazar is null) return;
+
+        _procesando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+            await PagoService.RechazarPagoAsync(_pagoARechazar.PagoId, adminId, _motivoRechazo);
+            Snackbar.Add("Comprobante rechazado. El padre fue notificado.", Severity.Warning);
+            _dialogoRechazoVisible = false;
+            await CargarPendientesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al rechazar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Limpia todos los filtros de búsqueda y fecha.</summary>
+    private void LimpiarFiltros()
+    {
+        _busqueda   = string.Empty;
+        _fechaDesde = null;
+        _fechaHasta = null;
+    }
+
+    /* ─── DTOs del componente ─── */
+
+    private class PagoPendienteDto
+    {
+        public int PagoId { get; set; }
+        public int FacturaId { get; set; }
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string MetodoPago { get; set; } = string.Empty;
+        public string Referencia { get; set; } = string.Empty;
+        public DateTime FechaSubida { get; set; }
+    }
+
+    private class PagoHistorialDto
+    {
+        public int PagoId { get; set; }
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string MetodoPago { get; set; } = string.Empty;
+        public string? Referencia { get; set; }
+        public DateTime FechaPago { get; set; }
+        public bool Rechazado { get; set; }
+        public string? ValidadoPor { get; set; }
+        public string? MotivoRechazo { get; set; }
+        public string? Notas { get; set; }
+        public bool TieneComprobante { get; set; }
+    }
+}

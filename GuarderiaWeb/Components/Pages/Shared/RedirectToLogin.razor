@@ -1,0 +1,12 @@
+@* Redirige al login cuando el usuario no está autenticado.
+   Se usa en App.razor como fallback para rutas protegidas. *@
+@inject NavigationManager NavManager
+
+@code {
+    protected override void OnInitialized()
+    {
+        // Guarda la URL actual para redirigir al usuario después del login
+        var returnUrl = Uri.EscapeDataString(NavManager.Uri);
+        NavManager.NavigateTo($"/login?returnUrl={returnUrl}", forceLoad: false);
+    }
+}

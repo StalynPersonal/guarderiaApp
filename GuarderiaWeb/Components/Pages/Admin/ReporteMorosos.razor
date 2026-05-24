@@ -1,0 +1,233 @@
+@page "/admin/morosos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Reporte de Morosos — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="fw-bold">Reporte de morosos</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            Facturas vencidas o pendientes con más de @_diasUmbral días
+        </MudText>
+    </div>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+        <MudNumericField @bind-Value="_diasUmbral"
+                         Label="Días vencidos"
+                         Min="1"
+                         Max="365"
+                         Style="max-width: 120px;"
+                         Variant="Variant.Outlined" />
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="CargarMorososAsync"
+                   Disabled="_cargando">
+            Actualizar
+        </MudButton>
+    </MudStack>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando morosos..." />
+}
+else
+{
+    @* ── Resumen ─────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Padres morosos</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">@_morosos.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total facturas pendientes</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">
+                        @_morosos.Sum(m => m.TotalFacturas)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Monto total adeudado</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@_morosos.Sum(m => m.MontoTotal).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Días máx. sin pagar</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">
+                        @(_morosos.Count > 0 ? _morosos.Max(m => m.DiasMaxVencido) : 0)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_morosos.Count > 0)
+    {
+        <MudDataGrid T="MorosoDto"
+                     Items="_morosos"
+                     Filterable="true"
+                     Dense="true"
+                     Hover="true"
+                     Striped="true"
+                     Elevation="2">
+            <Columns>
+                <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+                <PropertyColumn Property="x => x.Telefono" Title="Teléfono" />
+                <PropertyColumn Property="x => x.Email" Title="Correo" />
+                <PropertyColumn Property="x => x.NombresNinos" Title="Niños" />
+                <PropertyColumn Property="x => x.TotalFacturas" Title="Facturas" />
+                <TemplateColumn Title="Monto adeudado">
+                    <CellTemplate>
+                        <MudText Class="fw-bold" Color="Color.Error">
+                            $@context.Item.MontoTotal.ToString("N2")
+                        </MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Días máx. vencido">
+                    <CellTemplate>
+                        <MudChip T="string"
+                                 Color="@(context.Item.DiasMaxVencido > 30 ? Color.Error : Color.Warning)"
+                                 Size="Size.Small">
+                            @context.Item.DiasMaxVencido días
+                        </MudChip>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.FacturaMasAntigua" Title="Más antigua" Format="dd/MM/yyyy" />
+            </Columns>
+
+            <ToolBarContent>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel" Class="mt-0">
+                    Exportar Excel
+                </MudButton>
+            </ToolBarContent>
+            <PagerContent>
+                <MudDataGridPager T="MorosoDto" PageSizeOptions="[25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Success" Icon="@Icons.Material.Filled.CheckCircle">
+            No hay padres con facturas vencidas más de @_diasUmbral días.
+        </MudAlert>
+    }
+}
+
+@code {
+    /* ─── Configuración ─── */
+    private int _diasUmbral = 15;
+
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+
+    /* ─── Resultados ─── */
+    private List<MorosoDto> _morosos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarMorososAsync();
+    }
+
+    /// <summary>Carga padres con facturas vencidas más del umbral configurado.</summary>
+    private async Task CargarMorososAsync()
+    {
+        _cargando = true;
+        _morosos.Clear();
+
+        try
+        {
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            var umbralFecha = DateTime.Today.AddDays(-_diasUmbral);
+
+            var facturasMorosas = await Db.Facturas
+                .Include(f => f.Padre)
+                    .ThenInclude(p => p.Usuario)
+                .Include(f => f.Nino)
+                .Where(f => (f.EstadoPago == EstadoPago.Pendiente || f.EstadoPago == EstadoPago.Vencida)
+                          && f.FechaVencimiento <= umbralFecha)
+                .ToListAsync();
+
+            // Agrupar por padre
+            _morosos = facturasMorosas
+                .GroupBy(f => f.PadreId)
+                .Select(g =>
+                {
+                    var primero = g.First();
+                    return new MorosoDto
+                    {
+                        PadreId         = g.Key,
+                        NombrePadre     = primero.Padre.Usuario.Nombre + " " + primero.Padre.Usuario.Apellido,
+                        Email           = primero.Padre.Usuario.Email,
+                        Telefono        = primero.Padre.Telefono,
+                        NombresNinos    = string.Join(", ", g.Select(f => f.Nino.Nombre).Distinct()),
+                        TotalFacturas   = g.Count(),
+                        MontoTotal      = g.Sum(f => f.Total),
+                        DiasMaxVencido  = g.Max(f => (int)(DateTime.Today - f.FechaVencimiento).TotalDays),
+                        FacturaMasAntigua = g.Min(f => f.FechaVencimiento)
+                    };
+                })
+                .OrderByDescending(m => m.DiasMaxVencido)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add("Morosos");
+            string[] h = ["Padre", "Email", "Teléfono", "Niños", "Total Facturas", "Monto Total", "Días Vencido", "Factura Más Antigua"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#dc3545"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _morosos) { ws.Cell(r,1).Value=f.NombrePadre; ws.Cell(r,2).Value=f.Email; ws.Cell(r,3).Value=f.Telefono; ws.Cell(r,4).Value=f.NombresNinos; ws.Cell(r,5).Value=f.TotalFacturas; ws.Cell(r,6).Value=(double)f.MontoTotal; ws.Cell(r,6).Style.NumberFormat.Format="#,##0.00"; ws.Cell(r,7).Value=f.DiasMaxVencido; ws.Cell(r,8).Value=f.FacturaMasAntigua.ToString("dd/MM/yyyy"); r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), "morosos.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    /* ─── DTO del componente ─── */
+
+    private class MorosoDto
+    {
+        public int PadreId { get; set; }
+        public string NombrePadre { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Telefono { get; set; } = string.Empty;
+        public string NombresNinos { get; set; } = string.Empty;
+        public int TotalFacturas { get; set; }
+        public decimal MontoTotal { get; set; }
+        public int DiasMaxVencido { get; set; }
+        public DateTime FacturaMasAntigua { get; set; }
+    }
+}

@@ -1,0 +1,489 @@
+@page "/admin/alimentos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Catálogo de Alimentos — Administrador</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Catálogo de alimentos</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Las educadoras usan este catálogo para registrar la alimentación diaria de los niños.
+</MudText>
+
+<MudGrid Spacing="3">
+
+    @* Panel izquierdo: categorías *@
+    <MudItem xs="12" md="4">
+        <MudCard>
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Categorías</MudText>
+                </CardHeaderContent>
+                <CardHeaderActions>
+                    <MudIconButton Icon="@Icons.Material.Filled.Add"
+                                   Color="Color.Primary"
+                                   OnClick="AbrirNuevaCategoria" />
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent Class="pt-0">
+                @if (_cargando)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                }
+                else if (_categorias.Count == 0)
+                {
+                    <MudText Class="mud-text-secondary">Sin categorías. Agregue una.</MudText>
+                }
+                else
+                {
+                    <MudList T="CategoriaAlimentoDto" Dense="true" SelectedValue="_categoriaSeleccionada"
+                             SelectedValueChanged="SeleccionarCategoria">
+                        @foreach (var cat in _categorias)
+                        {
+                            <MudListItem Value="@cat">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudIcon Icon="@Icons.Material.Filled.Category"
+                                                 Size="Size.Small"
+                                                 Color="@(cat.Activa ? Color.Primary : Color.Default)" />
+                                        <MudText Typo="Typo.body2">
+                                            @cat.Nombre
+                                            <MudText Typo="Typo.caption" Component="span" Class="ms-1 mud-text-secondary">
+                                                (@cat.TotalAlimentos)
+                                            </MudText>
+                                        </MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" Spacing="0">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                                       Size="Size.Small"
+                                                       OnClick="@(() => EditarCategoria(cat))" />
+                                        <MudIconButton Icon="@(cat.Activa ? Icons.Material.Filled.ToggleOff : Icons.Material.Filled.ToggleOn)"
+                                                       Size="Size.Small"
+                                                       Color="@(cat.Activa ? Color.Error : Color.Success)"
+                                                       OnClick="@(() => ToggleCategoria(cat))" />
+                                    </MudStack>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    @* Panel derecho: alimentos de la categoría seleccionada *@
+    <MudItem xs="12" md="8">
+        @if (_categoriaSeleccionada is not null)
+        {
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">
+                            Alimentos — @_categoriaSeleccionada.Nombre
+                        </MudText>
+                    </CardHeaderContent>
+                    <CardHeaderActions>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Size="Size.Small"
+                                   OnClick="AbrirNuevoAlimento">
+                            Agregar alimento
+                        </MudButton>
+                    </CardHeaderActions>
+                </MudCardHeader>
+                <MudCardContent Class="pt-0">
+                    @if (_alimentos.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            No hay alimentos en esta categoría.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudDataGrid T="AlimentoDto"
+                                     Items="@_alimentos"
+                                     Dense="true"
+                                     Hover="true">
+                            <Columns>
+                                <PropertyColumn Property="x => x.Nombre" Title="Alimento" Sortable="true" />
+                                <PropertyColumn Property="x => x.Descripcion" Title="Descripción" Sortable="false" />
+                                <TemplateColumn Title="Estado">
+                                    <CellTemplate>
+                                        <MudChip T="string"
+                                                 Color="@(context.Item.Activo ? Color.Success : Color.Default)"
+                                                 Size="Size.Small">
+                                            @(context.Item.Activo ? "Activo" : "Inactivo")
+                                        </MudChip>
+                                    </CellTemplate>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Acciones" CellStyle="text-align: right;">
+                                    <CellTemplate>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                                       Size="Size.Small"
+                                                       Color="Color.Primary"
+                                                       OnClick="@(() => EditarAlimento(context.Item))" />
+                                        <MudIconButton Icon="@(context.Item.Activo ? Icons.Material.Filled.Remove : Icons.Material.Filled.Add)"
+                                                       Size="Size.Small"
+                                                       Color="@(context.Item.Activo ? Color.Error : Color.Success)"
+                                                       OnClick="@(() => ToggleAlimento(context.Item))" />
+                                    </CellTemplate>
+                                </TemplateColumn>
+                            </Columns>
+                        </MudDataGrid>
+                    }
+                </MudCardContent>
+            </MudCard>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info">
+                Seleccione una categoría para ver y gestionar sus alimentos.
+            </MudAlert>
+        }
+    </MudItem>
+
+</MudGrid>
+
+@* Diálogo de categoría (crear/editar) *@
+<MudDialog @bind-IsVisible="_dialogoCategoriaVisible">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            @(_categoriaEditando?.Id > 0 ? "Editar categoría" : "Nueva categoría")
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_categoriaEditando is not null)
+        {
+            <MudTextField @bind-Value="_categoriaEditando.Nombre"
+                          Label="Nombre de la categoría"
+                          Variant="Variant.Outlined"
+                          FullWidth="true"
+                          AutoFocus="true" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogoCategoriaVisible = false)" Variant="Variant.Text">Cancelar</MudButton>
+        <MudButton OnClick="GuardarCategoria"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="_guardando">
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* Diálogo de alimento (crear/editar) *@
+<MudDialog @bind-IsVisible="_dialogoAlimentoVisible">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            @(_alimentoEditando?.Id > 0 ? "Editar alimento" : "Nuevo alimento") — @_categoriaSeleccionada?.Nombre
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_alimentoEditando is not null)
+        {
+            <MudStack Spacing="2">
+                <MudTextField @bind-Value="_alimentoEditando.Nombre"
+                              Label="Nombre del alimento"
+                              Variant="Variant.Outlined"
+                              FullWidth="true"
+                              AutoFocus="true" />
+                <MudTextField @bind-Value="_alimentoEditando.Descripcion"
+                              Label="Descripción (opcional)"
+                              Variant="Variant.Outlined"
+                              FullWidth="true" />
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogoAlimentoVisible = false)" Variant="Variant.Text">Cancelar</MudButton>
+        <MudButton OnClick="GuardarAlimento"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="_guardando">
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando = false;
+
+    /* ─── Datos ─── */
+    private List<CategoriaAlimentoDto> _categorias = [];
+    private List<AlimentoDto> _alimentos = [];
+    private CategoriaAlimentoDto? _categoriaSeleccionada;
+
+    /* ─── Diálogos ─── */
+    private bool _dialogoCategoriaVisible = false;
+    private bool _dialogoAlimentoVisible = false;
+    private CategoriaAlimentoDto? _categoriaEditando;
+    private AlimentoDto? _alimentoEditando;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarCategorias();
+    }
+
+    /// <summary>Carga todas las categorías con el conteo de alimentos.</summary>
+    private async Task CargarCategorias()
+    {
+        _cargando = true;
+        try
+        {
+            _categorias = await Db.CategoriasAlimento
+                .Select(c => new CategoriaAlimentoDto
+                {
+                    Id = c.Id,
+                    Nombre = c.Nombre,
+                    Activa = c.Activo,
+                    TotalAlimentos = Db.Alimentos.Count(a => a.CategoriaId == c.Id)
+                })
+                .OrderBy(c => c.Nombre)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Carga los alimentos de la categoría seleccionada.</summary>
+    private async Task SeleccionarCategoria(CategoriaAlimentoDto? cat)
+    {
+        _categoriaSeleccionada = cat;
+        if (cat is null) return;
+
+        _alimentos = await Db.Alimentos
+            .Where(a => a.CategoriaId == cat.Id)
+            .OrderBy(a => a.Nombre)
+            .Select(a => new AlimentoDto
+            {
+                Id = a.Id,
+                Nombre = a.Nombre,
+                Descripcion = a.Descripcion,
+                Activo = a.Activo
+            })
+            .ToListAsync();
+    }
+
+    /* ─── Categorías ─── */
+
+    private void AbrirNuevaCategoria()
+    {
+        _categoriaEditando = new CategoriaAlimentoDto { Nombre = string.Empty };
+        _dialogoCategoriaVisible = true;
+    }
+
+    private void EditarCategoria(CategoriaAlimentoDto cat)
+    {
+        _categoriaEditando = new CategoriaAlimentoDto { Id = cat.Id, Nombre = cat.Nombre, Activa = cat.Activa };
+        _dialogoCategoriaVisible = true;
+    }
+
+    private async Task GuardarCategoria()
+    {
+        if (string.IsNullOrWhiteSpace(_categoriaEditando?.Nombre)) return;
+
+        _guardando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+
+            if (_categoriaEditando.Id == 0)
+            {
+                // Nueva categoría
+                var nueva = new CategoriaAlimento
+                {
+                    Nombre = _categoriaEditando.Nombre.Trim(),
+                    Activo = true
+                };
+                Db.CategoriasAlimento.Add(nueva);
+                await Db.SaveChangesAsync();
+
+                await Auditoria.RegistrarAsync(
+                    "Crear", "CategoriaAlimento", nueva.Id,
+                    $"Categoría '{nueva.Nombre}' creada",
+                    adminId);
+            }
+            else
+            {
+                // Editar existente
+                var entidad = await Db.CategoriasAlimento.FindAsync(_categoriaEditando.Id);
+                if (entidad is not null)
+                {
+                    var nombreAntes = entidad.Nombre;
+                    entidad.Nombre = _categoriaEditando.Nombre.Trim();
+                    await Db.SaveChangesAsync();
+
+                    if (nombreAntes != entidad.Nombre)
+                        await Auditoria.RegistrarAsync(
+                            "Editar", "CategoriaAlimento", entidad.Id,
+                            $"Nombre: '{nombreAntes}' → '{entidad.Nombre}'",
+                            adminId);
+                }
+                else
+                    await Db.SaveChangesAsync();
+            }
+
+            await CargarCategorias();
+            _dialogoCategoriaVisible = false;
+            Snackbar.Add("Categoría guardada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task ToggleCategoria(CategoriaAlimentoDto cat)
+    {
+        var entidad = await Db.CategoriasAlimento.FindAsync(cat.Id);
+        if (entidad is null) return;
+        entidad.Activo = !entidad.Activo;
+        await Db.SaveChangesAsync();
+        cat.Activa = entidad.Activo;
+
+        var adminId = await CurrentUser.GetUsuarioIdAsync();
+        await Auditoria.RegistrarAsync(
+            entidad.Activo ? "Activar" : "Desactivar", "CategoriaAlimento", entidad.Id,
+            $"Categoría '{entidad.Nombre}' {(entidad.Activo ? "activada" : "desactivada")}",
+            adminId);
+
+        Snackbar.Add($"Categoría {(entidad.Activo ? "activada" : "desactivada")}.", Severity.Info);
+    }
+
+    /* ─── Alimentos ─── */
+
+    private void AbrirNuevoAlimento()
+    {
+        _alimentoEditando = new AlimentoDto { Nombre = string.Empty };
+        _dialogoAlimentoVisible = true;
+    }
+
+    private void EditarAlimento(AlimentoDto alimento)
+    {
+        _alimentoEditando = new AlimentoDto
+        {
+            Id = alimento.Id,
+            Nombre = alimento.Nombre,
+            Descripcion = alimento.Descripcion,
+            Activo = alimento.Activo
+        };
+        _dialogoAlimentoVisible = true;
+    }
+
+    private async Task GuardarAlimento()
+    {
+        if (string.IsNullOrWhiteSpace(_alimentoEditando?.Nombre) || _categoriaSeleccionada is null) return;
+
+        _guardando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+
+            if (_alimentoEditando.Id == 0)
+            {
+                var nuevo = new Alimento
+                {
+                    Nombre      = _alimentoEditando.Nombre.Trim(),
+                    Descripcion = _alimentoEditando.Descripcion?.Trim(),
+                    CategoriaId = _categoriaSeleccionada.Id,
+                    Activo      = true
+                };
+                Db.Alimentos.Add(nuevo);
+                await Db.SaveChangesAsync();
+
+                await Auditoria.RegistrarAsync(
+                    "Crear", "Alimento", nuevo.Id,
+                    $"Alimento '{nuevo.Nombre}' creado en categoría '{_categoriaSeleccionada.Nombre}'",
+                    adminId);
+            }
+            else
+            {
+                var entidad = await Db.Alimentos.FindAsync(_alimentoEditando.Id);
+                if (entidad is not null)
+                {
+                    var cambios = new List<string>();
+                    if (entidad.Nombre != _alimentoEditando.Nombre.Trim())
+                        cambios.Add($"Nombre: '{entidad.Nombre}' → '{_alimentoEditando.Nombre.Trim()}'");
+                    if (entidad.Descripcion != _alimentoEditando.Descripcion?.Trim())
+                        cambios.Add($"Descripción actualizada");
+
+                    entidad.Nombre      = _alimentoEditando.Nombre.Trim();
+                    entidad.Descripcion = _alimentoEditando.Descripcion?.Trim();
+                    await Db.SaveChangesAsync();
+
+                    if (cambios.Count > 0)
+                        await Auditoria.RegistrarAsync(
+                            "Editar", "Alimento", entidad.Id,
+                            $"Alimento '{entidad.Nombre}': {string.Join("; ", cambios)}",
+                            adminId);
+                }
+                else
+                    await Db.SaveChangesAsync();
+            }
+
+            await SeleccionarCategoria(_categoriaSeleccionada);
+            _dialogoAlimentoVisible = false;
+            Snackbar.Add("Alimento guardado.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task ToggleAlimento(AlimentoDto alimento)
+    {
+        var entidad = await Db.Alimentos.FindAsync(alimento.Id);
+        if (entidad is null) return;
+        entidad.Activo = !entidad.Activo;
+        await Db.SaveChangesAsync();
+        alimento.Activo = entidad.Activo;
+
+        var adminId = await CurrentUser.GetUsuarioIdAsync();
+        await Auditoria.RegistrarAsync(
+            entidad.Activo ? "Activar" : "Desactivar", "Alimento", entidad.Id,
+            $"Alimento '{entidad.Nombre}' {(entidad.Activo ? "activado" : "desactivado")}",
+            adminId);
+
+        Snackbar.Add($"Alimento {(entidad.Activo ? "activado" : "desactivado")}.", Severity.Info);
+    }
+
+    /* ─── DTOs del componente ─── */
+
+    private class CategoriaAlimentoDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public bool Activa { get; set; }
+        public int TotalAlimentos { get; set; }
+    }
+
+    private class AlimentoDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+        public bool Activo { get; set; }
+    }
+}

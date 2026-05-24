@@ -1,0 +1,335 @@
+@page "/admin/grupos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Grupos — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">Grupos</MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AbrirDialogNuevo">
+        Nuevo grupo
+    </MudButton>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando grupos..." />
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var grupo in _grupos)
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudAvatar Color="Color.Primary" Size="Size.Medium">
+                                    <MudIcon Icon="@Icons.Material.Filled.Groups" />
+                                </MudAvatar>
+                                <div>
+                                    <MudText Typo="Typo.h6">@grupo.Nombre</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @grupo.EdadMinMeses – @grupo.EdadMaxMeses meses
+                                    </MudText>
+                                </div>
+                            </MudStack>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudList T="string" Dense="true">
+                            <MudListItem Icon="@Icons.Material.Filled.School">
+                                Educadora: <strong>@(grupo.NombreEducadora ?? "Sin asignar")</strong>
+                            </MudListItem>
+                            <MudListItem Icon="@Icons.Material.Filled.ChildCare">
+                                Niños activos: <strong>@grupo.TotalNinos</strong>
+                            </MudListItem>
+                        </MudList>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Edit"
+                                   OnClick="@(() => AbrirDialogEditar(grupo))">
+                            Editar
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@* ── Dialog crear / editar grupo ────────────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogVisible" Options="_dialogOpts">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Groups" Class="me-2" />
+            @(_editandoId.HasValue ? "Editar grupo" : "Nuevo grupo")
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form" Class="pt-2">
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_fNombre"
+                                  Label="Nombre del grupo"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  HelperText="Ej. Gateadores, Caminantes"
+                                  Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_fEdadMin"
+                                     Label="Edad mínima (meses)"
+                                     Min="0"
+                                     Max="60"
+                                     Required="true"
+                                     RequiredError="Requerido" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_fEdadMax"
+                                     Label="Edad máxima (meses)"
+                                     Min="0"
+                                     Max="60"
+                                     Required="true"
+                                     RequiredError="Requerido" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudSelect T="int?" @bind-Value="_fEducadoraId" Label="Educadora asignada" Clearable="true">
+                        @foreach (var e in _educadoras)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)e.Id)">@e.NombreCompleto</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialog">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="GuardarGrupo"
+                   Disabled="_guardando">
+            @(_guardando ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _dialogVisible;
+    private bool _guardando;
+    private MudForm? _form;
+
+    /* ─── Datos ─── */
+    private List<GrupoRowDto> _grupos = [];
+    private List<EducadoraSelectDto> _educadoras = [];
+
+    /* ─── Campos del formulario ─── */
+    private int? _editandoId;
+    private string _fNombre = string.Empty;
+    private int _fEdadMin;
+    private int _fEdadMax;
+    private int? _fEducadoraId;
+
+    private readonly DialogOptions _dialogOpts = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarGruposAsync();
+        await CargarEducadorasAsync();
+    }
+
+    /// <summary>Carga todos los grupos con conteo de niños activos.</summary>
+    private async Task CargarGruposAsync()
+    {
+        _cargando = true;
+        try
+        {
+            _grupos = await Db.Grupos
+                .Include(g => g.Educadora)
+                    .ThenInclude(e => e.Usuario)
+                .OrderBy(g => g.EdadMinMeses)
+                .Select(g => new GrupoRowDto
+                {
+                    Id              = g.Id,
+                    Nombre          = g.Nombre,
+                    EdadMinMeses    = g.EdadMinMeses,
+                    EdadMaxMeses    = g.EdadMaxMeses,
+                    EducadoraId     = g.EducadoraId,
+                    NombreEducadora = g.Educadora != null
+                                      ? g.Educadora.Usuario.Nombre + " " + g.Educadora.Usuario.Apellido
+                                      : null,
+                    TotalNinos      = g.Ninos.Count(n => n.Activo)
+                })
+                .ToListAsync();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Carga educadoras activas para el selector.</summary>
+    private async Task CargarEducadorasAsync()
+    {
+        _educadoras = await Db.Educadoras
+            .Include(e => e.Usuario)
+            .Where(e => e.Usuario.Activo)
+            .OrderBy(e => e.Usuario.Apellido)
+            .Select(e => new EducadoraSelectDto
+            {
+                Id             = e.Id,
+                NombreCompleto = e.Usuario.Nombre + " " + e.Usuario.Apellido
+            })
+            .ToListAsync();
+    }
+
+    private void AbrirDialogNuevo()
+    {
+        _editandoId = null;
+        _fNombre = string.Empty;
+        _fEdadMin = 0;
+        _fEdadMax = 0;
+        _fEducadoraId = null;
+        _dialogVisible = true;
+    }
+
+    private void AbrirDialogEditar(GrupoRowDto grupo)
+    {
+        _editandoId   = grupo.Id;
+        _fNombre      = grupo.Nombre;
+        _fEdadMin     = grupo.EdadMinMeses;
+        _fEdadMax     = grupo.EdadMaxMeses;
+        _fEducadoraId = grupo.EducadoraId;
+        _dialogVisible = true;
+    }
+
+    private void CerrarDialog() => _dialogVisible = false;
+
+    /// <summary>Crea o actualiza el grupo. La FK EducadoraId en Grupo es la única fuente de verdad.</summary>
+    private async Task GuardarGrupo()
+    {
+        if (_form is not null) await _form.Validate();
+        if (_form?.IsValid != true) return;
+
+        if (_fEdadMin >= _fEdadMax)
+        {
+            Snackbar.Add("La edad mínima debe ser menor que la máxima.", Severity.Warning);
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+
+            if (_editandoId.HasValue)
+            {
+                // ── Editar grupo ─────────────────────────────────────────────
+                var grupo = await Db.Grupos.FindAsync(_editandoId.Value);
+                if (grupo is null) return;
+
+                // Capturar valores anteriores para auditoría
+                var cambios = new List<string>();
+
+                if (grupo.Nombre != _fNombre.Trim())
+                    cambios.Add($"Nombre: '{grupo.Nombre}' → '{_fNombre.Trim()}'");
+
+                if (grupo.EdadMinMeses != _fEdadMin || grupo.EdadMaxMeses != _fEdadMax)
+                    cambios.Add($"Rango edad: '{grupo.EdadMinMeses}-{grupo.EdadMaxMeses} meses' → '{_fEdadMin}-{_fEdadMax} meses'");
+
+                if (grupo.EducadoraId != _fEducadoraId)
+                {
+                    // Resolver nombres para la descripción
+                    var edAntes   = grupo.EducadoraId.HasValue
+                        ? _educadoras.FirstOrDefault(e => e.Id == grupo.EducadoraId)?.NombreCompleto ?? $"ID {grupo.EducadoraId}"
+                        : "Sin asignar";
+                    var edDespues = _fEducadoraId.HasValue
+                        ? _educadoras.FirstOrDefault(e => e.Id == _fEducadoraId)?.NombreCompleto ?? $"ID {_fEducadoraId}"
+                        : "Sin asignar";
+                    cambios.Add($"Educadora: '{edAntes}' → '{edDespues}'");
+                }
+
+                grupo.Nombre       = _fNombre.Trim();
+                grupo.EdadMinMeses = _fEdadMin;
+                grupo.EdadMaxMeses = _fEdadMax;
+                grupo.EducadoraId  = _fEducadoraId;
+
+                await Db.SaveChangesAsync();
+
+                if (cambios.Count > 0)
+                {
+                    await Auditoria.RegistrarAsync(
+                        "Editar", "Grupo", _editandoId.Value,
+                        string.Join("; ", cambios),
+                        adminId);
+                }
+            }
+            else
+            {
+                // ── Crear grupo ──────────────────────────────────────────────
+                var nuevoGrupo = new Grupo
+                {
+                    Nombre       = _fNombre.Trim(),
+                    EdadMinMeses = _fEdadMin,
+                    EdadMaxMeses = _fEdadMax,
+                    EducadoraId  = _fEducadoraId
+                };
+                Db.Grupos.Add(nuevoGrupo);
+                await Db.SaveChangesAsync();
+
+                var edNombre = _fEducadoraId.HasValue
+                    ? _educadoras.FirstOrDefault(e => e.Id == _fEducadoraId)?.NombreCompleto ?? $"ID {_fEducadoraId}"
+                    : "Sin asignar";
+
+                await Auditoria.RegistrarAsync(
+                    "Crear", "Grupo", nuevoGrupo.Id,
+                    $"Grupo '{nuevoGrupo.Nombre}' creado. Rango: {_fEdadMin}-{_fEdadMax} meses. Educadora: {edNombre}",
+                    adminId);
+            }
+
+            Snackbar.Add(_editandoId.HasValue ? "Grupo actualizado." : "Grupo creado.", Severity.Success);
+            _dialogVisible = false;
+            await CargarGruposAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /* ─── DTOs del componente ─── */
+
+    private class GrupoRowDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public int EdadMinMeses { get; set; }
+        public int EdadMaxMeses { get; set; }
+        public int? EducadoraId { get; set; }
+        public string? NombreEducadora { get; set; }
+        public int TotalNinos { get; set; }
+    }
+
+    private class EducadoraSelectDto
+    {
+        public int Id { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+    }
+}

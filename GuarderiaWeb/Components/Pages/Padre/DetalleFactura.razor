@@ -1,0 +1,491 @@
+@page "/padre/factura/{FacturaId:int}"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+@using System.Text.Json
+@using GuarderiaWeb.Models
+
+<style>
+    /* ── Estilos de impresión: solo muestra el documento ────────────────── */
+    @@media print {
+        .no-print { display: none !important; }
+        /* Oculta todo el layout de la app y deja solo el documento */
+        body > * { visibility: hidden; }
+        .invoice-paper, .invoice-paper * { visibility: visible; }
+        .invoice-paper {
+            position: absolute;
+            left: 0; top: 0;
+            width: 100%;
+            box-shadow: none !important;
+            border: none !important;
+            padding: 24px !important;
+        }
+    }
+
+    /* ── Papel del documento ─────────────────────────────────────────────── */
+    .invoice-paper {
+        background: #fff;
+        border: 1px solid #e0e0e0;
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,.08);
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 36px 40px;
+        font-size: 13px;
+        color: #333;
+        line-height: 1.5;
+    }
+
+    /* ── Encabezado del documento ────────────────────────────────────────── */
+    .inv-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding-bottom: 18px;
+        border-bottom: 2px solid #1565c0;
+        margin-bottom: 20px;
+    }
+    .inv-company { font-size: 18px; font-weight: 700; color: #1565c0; margin-bottom: 4px; }
+    .inv-company-sub { font-size: 12px; color: #666; line-height: 1.6; }
+    .inv-num-block { text-align: right; }
+    .inv-doc-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #888; }
+    .inv-doc-number { font-size: 26px; font-weight: 700; color: #1565c0; line-height: 1.1; }
+    .inv-ncf { font-family: 'Courier New', monospace; font-size: 12px; color: #555; }
+    .inv-tipo { font-size: 11px; color: #888; margin-bottom: 8px; }
+
+    /* ── Estado ─────────────────────────────────────────────────────────── */
+    .inv-status {
+        display: inline-block;
+        padding: 3px 14px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+    .inv-status-Pagada    { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+    .inv-status-Pendiente { background: #fff8e1; color: #e65100; border: 1px solid #ffcc80; }
+    .inv-status-Vencida   { background: #fce4ec; color: #b71c1c; border: 1px solid #ef9a9a; }
+    .inv-status-Anulada   { background: #f5f5f5; color: #757575; border: 1px solid #e0e0e0; }
+
+    /* ── Sección de partes (cliente / detalles) ──────────────────────────── */
+    .inv-parties {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .inv-party-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: #888;
+        margin-bottom: 4px;
+    }
+    .inv-party-name { font-weight: 600; font-size: 14px; }
+    .inv-dates td { padding: 2px 0; font-size: 12px; }
+    .inv-dates td:first-child { color: #888; padding-right: 12px; white-space: nowrap; }
+    .inv-dates td:last-child { font-weight: 500; }
+
+    /* ── Títulos de sección ──────────────────────────────────────────────── */
+    .inv-section-title {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: #888;
+        padding: 6px 0 4px;
+        border-bottom: 1px solid #eee;
+        margin-bottom: 0;
+    }
+
+    /* ── Tabla de líneas ─────────────────────────────────────────────────── */
+    .inv-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-bottom: 4px;
+    }
+    .inv-table th {
+        background: #f5f7fa;
+        padding: 8px 12px;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #555;
+        border-bottom: 1px solid #ddd;
+    }
+    .inv-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f2f2f2;
+        vertical-align: top;
+    }
+    .inv-table .r { text-align: right; }
+    .inv-table tfoot td { padding: 5px 12px; border-bottom: none; }
+    .inv-table tfoot .subtotal td { font-size: 12px; color: #777; }
+    .inv-table tfoot .total td {
+        font-size: 15px;
+        font-weight: 700;
+        border-top: 2px solid #ddd;
+        padding-top: 10px;
+    }
+    .inv-table tfoot .nc-row td { color: #e65100; font-weight: 600; }
+    .inv-table tfoot .saldo td { font-size: 14px; font-weight: 700; }
+
+    /* ── NC tabla ────────────────────────────────────────────────────────── */
+    .nc-mono { font-family: 'Courier New', monospace; font-size: 11px; }
+
+    /* ── Pie de pago ─────────────────────────────────────────────────────── */
+    .inv-pay-footer {
+        margin-top: 20px;
+        padding: 14px 16px;
+        background: #f9fbe7;
+        border: 1px solid #dce775;
+        border-radius: 4px;
+        font-size: 12px;
+    }
+    .inv-paid-footer {
+        margin-top: 20px;
+        text-align: center;
+        color: #2e7d32;
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: 0.5px;
+        padding: 10px 0;
+        border-top: 1px solid #c8e6c9;
+    }
+</style>
+
+<PageTitle>Factura @_numeroFactura — Guardería</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando factura..." />
+}
+else if (_snap is null)
+{
+    <MudAlert Severity="Severity.Error">Factura no encontrada.</MudAlert>
+}
+else
+{
+    @* ── Barra de acciones — oculta al imprimir ──────────────────────────── *@
+    <div class="no-print">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3" Wrap="Wrap.Wrap">
+            <MudButton Variant="Variant.Text"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="@(() => NavManager.NavigateTo("/padre/facturas"))">
+                Mis facturas
+            </MudButton>
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                @if (_pagoAprobadoId.HasValue)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Info"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Receipt"
+                               OnClick="@(() => NavManager.NavigateTo($"/padre/recibo/{_pagoAprobadoId}"))">
+                        Ver recibo de pago
+                    </MudButton>
+                }
+                @foreach (var nc in _notasCredito)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Warning"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.CreditScore"
+                               OnClick="@(() => NavManager.NavigateTo($"/padre/nc/{nc.Id}"))">
+                        Ver @nc.NumeroNotaCredito
+                    </MudButton>
+                }
+                @if (_estadoPago != EstadoPago.Anulada)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Print"
+                               OnClick="Imprimir">
+                        Imprimir
+                    </MudButton>
+                }
+            </MudStack>
+        </MudStack>
+    </div>
+
+    @* ── Documento factura ───────────────────────────────────────────────── *@
+    <div class="invoice-paper">
+
+        @* Encabezado: guardería ← → número de factura *@
+        <div class="inv-header">
+            <div>
+                <div class="inv-company">@_snap.Guarderia.Nombre</div>
+                <div class="inv-company-sub">
+                    @if (!string.IsNullOrWhiteSpace(_snap.Guarderia.RNC))
+                    {
+                        <span>RNC: @_snap.Guarderia.RNC<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_snap.Guarderia.Direccion))
+                    {
+                        <span>@_snap.Guarderia.Direccion<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_snap.Guarderia.Telefono))
+                    {
+                        <span>Tel: @_snap.Guarderia.Telefono</span>
+                    }
+                </div>
+            </div>
+            <div class="inv-num-block">
+                <div class="inv-doc-label">Factura</div>
+                <div class="inv-doc-number">@_numeroFactura</div>
+                <div class="inv-ncf">@_snap.NumeroComprobante</div>
+                <div class="inv-tipo">@_snap.TipoComprobante</div>
+                <span class="inv-status inv-status-@_estadoPago">@_estadoPago</span>
+            </div>
+        </div>
+
+        @* Alerta de anulación *@
+        @if (_estadoPago == EstadoPago.Anulada && !string.IsNullOrWhiteSpace(_motivoAnulacion))
+        {
+            <div style="background:#fff3e0;border:1px solid #ffb74d;border-radius:4px;padding:8px 14px;margin-bottom:16px;font-size:12px;">
+                ⚠️ <strong>Anulada.</strong> Motivo: @_motivoAnulacion
+            </div>
+        }
+
+        @* Partes: cliente (izq) / datos del período (der) *@
+        <div class="inv-parties">
+            <div>
+                <div class="inv-party-label">Facturado a</div>
+                <div class="inv-party-name">@_snap.Padre.NombreCompleto</div>
+                @if (!string.IsNullOrWhiteSpace(_snap.Padre.RazonSocial))
+                {
+                    <div>@_snap.Padre.RazonSocial</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_snap.Padre.RncCedula))
+                {
+                    <div style="color:#666;">RNC/Cédula: @_snap.Padre.RncCedula</div>
+                }
+            </div>
+            <div>
+                <table class="inv-dates">
+                    <tr><td>Niño</td><td><strong>@_snap.NombreNino</strong></td></tr>
+                    <tr><td>Período</td><td>@NombreMes(_snap.Mes) @_snap.Anio</td></tr>
+                    <tr><td>Emitida</td><td>@_snap.FechaEmision.ToString("dd/MM/yyyy")</td></tr>
+                    <tr>
+                        <td>Vence</td>
+                        <td style="color:@(_snap.FechaVencimiento < DateTime.UtcNow && _estadoPago == EstadoPago.Pendiente ? "#b71c1c" : "inherit"); font-weight:@(_snap.FechaVencimiento < DateTime.UtcNow && _estadoPago == EstadoPago.Pendiente ? "700" : "500");">
+                            @_snap.FechaVencimiento.ToString("dd/MM/yyyy")
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        @* Tabla de líneas *@
+        <div class="inv-section-title">Detalle</div>
+        <table class="inv-table">
+            <thead>
+                <tr>
+                    <th>Descripción</th>
+                    <th class="r">Cant.</th>
+                    <th class="r">Precio unit.</th>
+                    <th class="r">Subtotal</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in _snap.Detalles)
+                {
+                    <tr>
+                        <td>@d.Descripcion</td>
+                        <td class="r">@d.Cantidad</td>
+                        <td class="r">$@d.PrecioUnitario.ToString("N2")</td>
+                        <td class="r">$@d.Subtotal.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr class="subtotal">
+                    <td colspan="3" class="r">Subtotal</td>
+                    <td class="r">$@_snap.Subtotal.ToString("N2")</td>
+                </tr>
+                <tr class="subtotal">
+                    <td colspan="3" class="r">ITBIS (@_snap.PorcentajeItbis.ToString("0")%)</td>
+                    <td class="r">$@_snap.Itbis.ToString("N2")</td>
+                </tr>
+                <tr class="total">
+                    <td colspan="3" class="r">Total</td>
+                    <td class="r">$@_snap.Total.ToString("N2")</td>
+                </tr>
+                @if (_notasCredito.Count > 0)
+                {
+                    <tr class="nc-row">
+                        <td colspan="3" class="r">Total acreditado (notas de crédito)</td>
+                        <td class="r">−$@_notasCredito.Sum(n => n.Monto).ToString("N2")</td>
+                    </tr>
+                    <tr class="saldo">
+                        <td colspan="3" class="r">Saldo efectivo</td>
+                        <td class="r">$@((_snap.Total - _notasCredito.Sum(n => n.Monto)).ToString("N2"))</td>
+                    </tr>
+                }
+            </tfoot>
+        </table>
+
+        @* Notas de crédito (si las hay) *@
+        @if (_notasCredito.Count > 0)
+        {
+            <div class="inv-section-title" style="margin-top:20px;">Notas de crédito emitidas</div>
+            <table class="inv-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>NCF Nota</th>
+                        <th>NCF Factura original</th>
+                        <th>Motivo</th>
+                        <th>Fecha</th>
+                        <th class="r">Monto</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var nc in _notasCredito)
+                    {
+                        <tr>
+                            <td><strong>@nc.NumeroNotaCredito</strong></td>
+                            <td class="nc-mono">@nc.NumeroComprobante</td>
+                            <td class="nc-mono">@nc.NCFOriginal</td>
+                            <td>@nc.Motivo</td>
+                            <td style="white-space:nowrap;">@nc.FechaEmision.ToString("dd/MM/yyyy")</td>
+                            <td class="r" style="color:#e65100;font-weight:600;">−$@nc.Monto.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @* Instrucciones de pago (solo si pendiente/vencida) *@
+        @if (_estadoPago == EstadoPago.Pendiente || _estadoPago == EstadoPago.Vencida)
+        {
+            @if (!string.IsNullOrWhiteSpace(_snap.Banco.NombreBanco)
+                 || !string.IsNullOrWhiteSpace(_snap.Banco.NumeroCuenta))
+            {
+                <div class="inv-pay-footer">
+                    <strong>Instrucciones de pago</strong><br />
+                    @if (!string.IsNullOrWhiteSpace(_snap.Banco.NombreBanco))
+                    {
+                        <span>Banco: <strong>@_snap.Banco.NombreBanco</strong> &nbsp;</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_snap.Banco.NumeroCuenta))
+                    {
+                        <span>Cuenta: <strong>@_snap.Banco.NumeroCuenta</strong> &nbsp;</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_snap.Banco.Titular))
+                    {
+                        <span>Titular: <strong>@_snap.Banco.Titular</strong></span>
+                    }
+                </div>
+            }
+            <div class="no-print" style="margin-top:12px; text-align:center;">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Upload"
+                           OnClick="@(() => NavManager.NavigateTo($"/padre/pagar/{FacturaId}"))">
+                    Subir comprobante de pago
+                </MudButton>
+            </div>
+        }
+
+        @if (_estadoPago == EstadoPago.Pagada)
+        {
+            <div class="inv-paid-footer">✓ &nbsp; Factura pagada</div>
+        }
+
+    </div>
+}
+
+@code {
+    [Parameter] public int FacturaId { get; set; }
+
+    private bool _cargando = true;
+    private FacturaSnapshot? _snap;
+    private string _numeroFactura = string.Empty;
+    private EstadoPago _estadoPago;
+    private string? _motivoAnulacion;
+    private int? _pagoAprobadoId;
+    private List<NotaCredito> _notasCredito = [];
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var padreId = await CurrentUser.GetPadreIdAsync();
+
+            // Verificar que la factura pertenece al padre autenticado
+            var f = await Db.Facturas
+                .Where(x => x.Id == FacturaId && x.PadreId == padreId)
+                .Select(x => new { x.SnapshotJson, x.EstadoPago, x.MotivoAnulacion, x.NumeroFactura })
+                .FirstOrDefaultAsync();
+
+            if (f is null) return;
+
+            _estadoPago      = f.EstadoPago;
+            _motivoAnulacion = f.MotivoAnulacion;
+            _numeroFactura   = f.NumeroFactura;
+
+            if (!string.IsNullOrWhiteSpace(f.SnapshotJson))
+                _snap = JsonSerializer.Deserialize<FacturaSnapshot>(f.SnapshotJson);
+
+            // Completar datos de la guardería desde configuración si el snapshot los tiene vacíos
+            if (_snap is not null && string.IsNullOrWhiteSpace(_snap.Guarderia.Nombre))
+            {
+                var cfgGuarderia = await Db.Configuraciones
+                    .Where(c => c.Clave.StartsWith("Guarderia."))
+                    .Select(c => new { c.Clave, c.Valor })
+                    .ToListAsync();
+
+                // Helper: usa el fallback si el valor existe pero está vacío
+                var cfg = cfgGuarderia.ToDictionary(x => x.Clave, x => x.Valor);
+                string CfgVal(string key, string fb = "") =>
+                    cfg.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : fb;
+
+                _snap.Guarderia.Nombre    = CfgVal("Guarderia.Nombre",    "Guardería");
+                _snap.Guarderia.RNC       = CfgVal("Guarderia.RNC");
+                _snap.Guarderia.Direccion = CfgVal("Guarderia.Direccion");
+                _snap.Guarderia.Telefono  = CfgVal("Guarderia.Telefono");
+            }
+
+            // Pago aprobado (para botón "Ver recibo")
+            _pagoAprobadoId = await Db.Pagos
+                .Where(p => p.FacturaId == FacturaId && !p.Rechazado && p.ValidadoPorAdminId != null)
+                .Select(p => (int?)p.Id)
+                .FirstOrDefaultAsync();
+
+            // Notas de crédito emitidas sobre esta factura
+            _notasCredito = await Db.NotasCredito
+                .Where(nc => nc.FacturaId == FacturaId)
+                .OrderByDescending(nc => nc.FechaEmision)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar la factura: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task Imprimir() => await JS.InvokeVoidAsync("window.print");
+
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Enero",    2 => "Febrero",   3 => "Marzo",
+        4 => "Abril",    5 => "Mayo",       6 => "Junio",
+        7 => "Julio",    8 => "Agosto",     9 => "Septiembre",
+        10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => mes.ToString()
+    };
+}

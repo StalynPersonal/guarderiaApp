@@ -1,0 +1,218 @@
+@page "/admin/pagos-recibidos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Pagos Recibidos — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Pagos recibidos</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudDatePicker @bind-Date="_desde" Label="Desde" Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" DateFormat="dd/MM/yyyy" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudDatePicker @bind-Date="_hasta" Label="Hasta" Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" DateFormat="dd/MM/yyyy" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect T="string" @bind-Value="_metodoPago" Label="Método de pago"
+                           Variant="Variant.Outlined" Clearable="true">
+                    <MudSelectItem T="string" Value="@("Transferencia")">Transferencia</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Depósito")">Depósito</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Efectivo")">Efectivo</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando pagos..." />
+}
+else if (_generado)
+{
+    @* ── KPIs ───────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total cobrado</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Success">
+                        $@_filas.Sum(f => f.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Cantidad de pagos</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_filas.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #fd7e14;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Por transferencia</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@_filas.Where(f => f.Metodo == "Transferencia").Sum(f => f.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Por depósito / efectivo</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@_filas.Where(f => f.Metodo != "Transferencia").Sum(f => f.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_filas.Count > 0)
+    {
+        <MudDataGrid T="PagoRowDto" Items="_filas" Dense="true" Hover="true"
+                     Striped="true" Elevation="2" Filterable="true">
+            <Columns>
+                <PropertyColumn Property="x => x.NumeroPago" Title="# Pago" />
+                <PropertyColumn Property="x => x.NumeroFactura" Title="Factura" />
+                <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+                <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+                <TemplateColumn Title="Monto">
+                    <CellTemplate>
+                        <MudText Class="fw-bold" Color="Color.Success">
+                            $@context.Item.Monto.ToString("N2")
+                        </MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.Metodo" Title="Método" />
+                <PropertyColumn Property="x => x.Referencia" Title="Referencia" />
+                <PropertyColumn Property="x => x.FechaPago" Title="Fecha pago" Format="dd/MM/yyyy" />
+                <PropertyColumn Property="x => x.FechaAprobacion" Title="Aprobado" Format="dd/MM/yyyy" />
+            </Columns>
+            <ToolBarContent>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel" Class="mt-0">
+                    Exportar Excel
+                </MudButton>
+            </ToolBarContent>
+            <PagerContent>
+                <MudDataGridPager T="PagoRowDto" PageSizeOptions="[25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">
+            No hay pagos aprobados en el rango seleccionado.
+        </MudAlert>
+    }
+}
+
+@code {
+    private DateTime? _desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _hasta = DateTime.Today;
+    private string? _metodoPago;
+    private bool _cargando;
+    private bool _generado;
+    private List<PagoRowDto> _filas = [];
+
+    protected override async Task OnInitializedAsync() => await Generar();
+
+    /// <summary>Carga los pagos aprobados en el rango de fechas seleccionado.</summary>
+    private async Task Generar()
+    {
+        if (!_desde.HasValue || !_hasta.HasValue) return;
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            var query = from p in Db.Pagos
+                        join f in Db.Facturas on p.FacturaId equals f.Id
+                        join n in Db.Ninos on f.NinoId equals n.Id
+                        join padre in Db.Padres on f.PadreId equals padre.Id
+                        join u in Db.Usuarios on padre.UsuarioId equals u.Id
+                        where p.ValidadoPorAdminId != null
+                           && !p.Rechazado
+                           && p.FechaValidacion >= _desde.Value
+                           && p.FechaValidacion <= _hasta.Value.AddDays(1)
+                        select new PagoRowDto
+                        {
+                            NumeroPago       = p.NumeroPago,
+                            NumeroFactura    = f.NumeroFactura,
+                            NombrePadre      = u.Nombre + " " + u.Apellido,
+                            NombreNino       = n.Nombre + " " + n.Apellido,
+                            Monto            = p.Monto,
+                            Metodo           = p.MetodoPago,
+                            Referencia       = p.ReferenciaBancaria ?? "—",
+                            FechaPago        = p.FechaPago,
+                            FechaAprobacion  = p.FechaValidacion
+                        };
+
+            if (!string.IsNullOrEmpty(_metodoPago))
+                query = query.Where(x => x.Metodo == _metodoPago);
+
+            _filas = await query.OrderByDescending(x => x.FechaAprobacion).ToListAsync();
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Exporta pagos recibidos a Excel.</summary>
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add("Pagos Recibidos");
+            string[] h = ["# Pago", "Factura", "Padre", "Niño", "Monto", "Método", "Referencia", "Fecha Pago", "Fecha Aprobación"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#0d6efd"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _filas) { ws.Cell(r,1).Value=f.NumeroPago; ws.Cell(r,2).Value=f.NumeroFactura; ws.Cell(r,3).Value=f.NombrePadre; ws.Cell(r,4).Value=f.NombreNino; ws.Cell(r,5).Value=(double)f.Monto; ws.Cell(r,5).Style.NumberFormat.Format="#,##0.00"; ws.Cell(r,6).Value=f.Metodo; ws.Cell(r,7).Value=f.Referencia; ws.Cell(r,8).Value=f.FechaPago.ToString("dd/MM/yyyy"); ws.Cell(r,9).Value=f.FechaAprobacion?.ToString("dd/MM/yyyy") ?? ""; r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), "pagos_recibidos.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private class PagoRowDto
+    {
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string Metodo { get; set; } = string.Empty;
+        public string Referencia { get; set; } = string.Empty;
+        public DateTime FechaPago { get; set; }
+        public DateTime? FechaAprobacion { get; set; }
+    }
+}

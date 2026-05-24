@@ -1,0 +1,151 @@
+@page "/verificar-email"
+@layout LoginLayout
+@inject NavigationManager NavManager
+
+<PageTitle>Verificar correo — Creceré</PageTitle>
+
+<div class="verify-container">
+    <div class="verify-card">
+
+        @* Ícono y título según estado *@
+        @if (_estado == EstadoPagina.Procesando)
+        {
+            <div class="verify-icon verify-icon--info">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Large" />
+            </div>
+            <MudText Typo="Typo.h5" Class="fw-bold mt-3">Verificando...</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">
+                Por favor espere un momento.
+            </MudText>
+        }
+        else if (_estado == EstadoPagina.Exito)
+        {
+            <div class="verify-icon verify-icon--success">
+                <MudIcon Icon="@Icons.Material.Filled.MarkEmailRead" Style="font-size:3rem; color:white;" />
+            </div>
+            <MudText Typo="Typo.h5" Class="fw-bold mt-3">¡Correo verificado!</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 mb-4" Style="max-width:360px; text-align:center;">
+                Su correo electrónico ha sido verificado correctamente.
+                Un administrador revisará su cuenta y la aprobará en breve.
+            </MudText>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Href="/login"
+                       StartIcon="@Icons.Material.Filled.Login">
+                Iniciar sesión
+            </MudButton>
+        }
+        else if (_estado == EstadoPagina.YaVerificado)
+        {
+            <div class="verify-icon verify-icon--info">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Style="font-size:3rem; color:white;" />
+            </div>
+            <MudText Typo="Typo.h5" Class="fw-bold mt-3">Ya verificado</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 mb-4" Style="max-width:360px; text-align:center;">
+                Este correo ya fue verificado anteriormente. Puede iniciar sesión normalmente.
+            </MudText>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Href="/login"
+                       StartIcon="@Icons.Material.Filled.Login">
+                Ir al inicio de sesión
+            </MudButton>
+        }
+        else if (_estado == EstadoPagina.Expirado)
+        {
+            <div class="verify-icon verify-icon--warning">
+                <MudIcon Icon="@Icons.Material.Filled.HourglassDisabled" Style="font-size:3rem; color:white;" />
+            </div>
+            <MudText Typo="Typo.h5" Class="fw-bold mt-3">Enlace expirado</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 mb-4" Style="max-width:360px; text-align:center;">
+                El enlace de verificación expiró (válido por 24 horas).
+                Contacte al administrador para que reactive su cuenta.
+            </MudText>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       Href="/login">
+                Volver al inicio
+            </MudButton>
+        }
+        else
+        {
+            <div class="verify-icon verify-icon--error">
+                <MudIcon Icon="@Icons.Material.Filled.LinkOff" Style="font-size:3rem; color:white;" />
+            </div>
+            <MudText Typo="Typo.h5" Class="fw-bold mt-3">Enlace inválido</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 mb-4" Style="max-width:360px; text-align:center;">
+                El enlace de verificación no es válido o ya fue utilizado.
+                Si acaba de registrarse, revise su bandeja de entrada o contáctenos.
+            </MudText>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       Href="/login">
+                Volver al inicio
+            </MudButton>
+        }
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-4">
+            Creceré — Sistema de gestión de guardería
+        </MudText>
+    </div>
+</div>
+
+<style>
+    .verify-container {
+        flex: 1;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f4f6f8;
+        padding: 20px;
+        box-sizing: border-box;
+    }
+
+    .verify-card {
+        background: white;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        padding: 48px 40px;
+        width: 100%;
+        max-width: 480px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+    }
+
+    .verify-icon {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .verify-icon--success { background: #2e7d32; }
+    .verify-icon--error   { background: #c62828; }
+    .verify-icon--warning { background: #e65100; }
+    .verify-icon--info    { background: #1565c0; }
+</style>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    private string? ErrorCode { get; set; }
+
+    private EstadoPagina _estado = EstadoPagina.Procesando;
+
+    protected override void OnInitialized()
+    {
+        _estado = ErrorCode switch
+        {
+            null           => EstadoPagina.Exito,
+            "ya_verificado" => EstadoPagina.YaVerificado,
+            "token_expirado" => EstadoPagina.Expirado,
+            _              => EstadoPagina.Invalido
+        };
+    }
+
+    private enum EstadoPagina { Procesando, Exito, YaVerificado, Expirado, Invalido }
+}

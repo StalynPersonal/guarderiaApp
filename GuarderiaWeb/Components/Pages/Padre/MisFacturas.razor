@@ -1,0 +1,221 @@
+@page "/padre/facturas"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager NavManager
+
+<PageTitle>Mis Facturas — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Mis facturas</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando facturas..." />
+}
+else
+{
+    @* Resumen de estado *@
+    <MudGrid Spacing="3" Class="mb-4">
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pagadas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_facturas.Count(f => f.Estado == EstadoPago.Pagada)</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pendientes</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_facturas.Count(f => f.Estado == EstadoPago.Pendiente)</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Vencidas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_facturas.Count(f => f.Estado == EstadoPago.Vencida)</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* Lista de facturas *@
+    <MudDataGrid T="FacturaFilaDto"
+                 Items="@_facturas"
+                 SortMode="SortMode.Multiple"
+                 Hover="true"
+                 Striped="true"
+                 Dense="true">
+        <Columns>
+            <PropertyColumn Property="x => x.NumeroFactura" Title="# Factura" Sortable="true" />
+            <PropertyColumn Property="x => x.NumeroComprobante" Title="NCF" Sortable="true" />
+            <PropertyColumn Property="x => x.NombreNino" Title="Niño" Sortable="true" />
+            <PropertyColumn Property="x => x.Periodo" Title="Período" Sortable="true" />
+            <PropertyColumn Property="x => x.FechaEmision" Title="Emitida" Format="dd/MM/yyyy" Sortable="true" />
+            <PropertyColumn Property="x => x.FechaVencimiento" Title="Vence" Format="dd/MM/yyyy" Sortable="true" />
+            <PropertyColumn Property="x => x.Total" Title="Total" Format="N2" Sortable="true" />
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudChip T="string"
+                                 Color="@ObtenerColor(context.Item.Estado)"
+                                 Size="Size.Small">
+                            @context.Item.Estado
+                        </MudChip>
+                        @* Indicador de nota(s) de crédito emitida(s) sobre esta factura *@
+                        @if (context.Item.TieneNotasCredito)
+                        {
+                            <MudTooltip Text="@($"NC emitida(s): -${context.Item.TotalAcreditado:N2}")">
+                                <MudChip T="string"
+                                         Color="Color.Warning"
+                                         Size="Size.Small"
+                                         Icon="@Icons.Material.Filled.RemoveCircleOutline">
+                                    NC
+                                </MudChip>
+                            </MudTooltip>
+                        }
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Acciones" CellStyle="text-align: right;">
+                <CellTemplate>
+                    @* Ver detalle *@
+                    <MudTooltip Text="Ver detalle">
+                        <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => NavManager.NavigateTo($"/padre/factura/{context.Item.Id}"))" />
+                    </MudTooltip>
+                    @* Descargar PDF *@
+                    @if (context.Item.TienePdf)
+                    {
+                        <MudTooltip Text="Descargar PDF">
+                            <MudIconButton Icon="@Icons.Material.Filled.PictureAsPdf"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => DescargarPDF(context.Item))" />
+                        </MudTooltip>
+                    }
+                    @* Subir comprobante si está pendiente *@
+                    @if (context.Item.Estado == EstadoPago.Pendiente || context.Item.Estado == EstadoPago.Vencida)
+                    {
+                        <MudTooltip Text="Subir comprobante de pago">
+                            <MudIconButton Icon="@Icons.Material.Filled.Upload"
+                                           Size="Size.Small"
+                                           Color="Color.Success"
+                                           OnClick="@(() => NavManager.NavigateTo($"/padre/pagar/{context.Item.Id}"))" />
+                        </MudTooltip>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="FacturaFilaDto" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+
+        <NoRecordsContent>
+            <MudText Class="mud-text-secondary pa-4">No tiene facturas registradas.</MudText>
+        </NoRecordsContent>
+    </MudDataGrid>
+}
+
+@code {
+    private bool _cargando = true;
+    private List<FacturaFilaDto> _facturas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarFacturas();
+    }
+
+    /// <summary>Carga todas las facturas del padre autenticado y los totales de NCs emitidas.</summary>
+    private async Task CargarFacturas()
+    {
+        _cargando = true;
+        try
+        {
+            var padreId = await CurrentUser.GetPadreIdAsync();
+            if (padreId == 0) return;
+
+            // Facturas del padre con sus notas de crédito en un solo query
+            _facturas = await Db.Facturas
+                .Include(f => f.Nino)
+                .Include(f => f.NotasCredito)
+                .Where(f => f.PadreId == padreId)
+                .OrderByDescending(f => f.FechaEmision)
+                .Select(f => new FacturaFilaDto
+                {
+                    Id                  = f.Id,
+                    NumeroFactura       = f.NumeroFactura,
+                    NumeroComprobante   = f.NumeroComprobante,
+                    NombreNino          = f.Nino.Nombre + " " + f.Nino.Apellido,
+                    Periodo             = $"{NombreMes(f.Mes)} {f.Anio}",
+                    FechaEmision        = DateOnly.FromDateTime(f.FechaEmision),
+                    FechaVencimiento    = DateOnly.FromDateTime(f.FechaVencimiento),
+                    Total               = f.Total,
+                    Estado              = f.EstadoPago,
+                    TienePdf            = f.RutaPdfBlob != null,
+                    TieneNotasCredito   = f.NotasCredito.Any(),
+                    TotalAcreditado     = f.NotasCredito.Sum(nc => nc.Monto)
+                })
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar facturas: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Abre el PDF de la factura en una nueva pestaña.</summary>
+    private async Task DescargarPDF(FacturaFilaDto factura)
+    {
+        await JS.InvokeVoidAsync("open", $"/api/files/factura/{factura.Id}/pdf", "_blank");
+    }
+
+    /// <summary>Retorna el color del chip según el estado de pago.</summary>
+    private static Color ObtenerColor(EstadoPago estado) => estado switch
+    {
+        EstadoPago.Pagada => Color.Success,
+        EstadoPago.Pendiente => Color.Warning,
+        EstadoPago.Vencida => Color.Error,
+        EstadoPago.Anulada => Color.Default,
+        _ => Color.Default
+    };
+
+    /// <summary>Retorna el nombre del mes en español.</summary>
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Ene", 2 => "Feb", 3 => "Mar", 4 => "Abr",
+        5 => "May", 6 => "Jun", 7 => "Jul", 8 => "Ago",
+        9 => "Sep", 10 => "Oct", 11 => "Nov", 12 => "Dic",
+        _ => mes.ToString()
+    };
+
+    private class FacturaFilaDto
+    {
+        public int Id { get; set; }
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string Periodo { get; set; } = string.Empty;
+        public DateOnly FechaEmision { get; set; }
+        public DateOnly FechaVencimiento { get; set; }
+        public decimal Total { get; set; }
+        public EstadoPago Estado { get; set; }
+        public bool TienePdf { get; set; }
+        /// <summary>Indica si se emitió al menos una nota de crédito sobre esta factura.</summary>
+        public bool TieneNotasCredito { get; set; }
+        /// <summary>Suma de los montos de todas las notas de crédito emitidas.</summary>
+        public decimal TotalAcreditado { get; set; }
+    }
+}

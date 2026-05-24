@@ -1,0 +1,61 @@
+﻿@* MudBlazor requiere estos providers en la raíz de la app *@
+<MudThemeProvider Theme="_tema" DefaultScrollbar="true" />
+<MudPopoverProvider />
+<MudDialogProvider FullWidth="true" MaxWidth="MaxWidth.Medium" CloseOnEscapeKey="true" />
+<MudSnackbarProvider />
+
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    @* Redirige a login si no está autenticado *@
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <PageTitle>Página no encontrada</PageTitle>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <MudContainer Class="mt-8 text-center">
+                    <MudIcon Icon="@Icons.Material.Filled.SearchOff" Size="Size.Large" Color="Color.Default" Class="mb-4" />
+                    <MudText Typo="Typo.h5">Página no encontrada</MudText>
+                    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">Ir al inicio</MudButton>
+                </MudContainer>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    /// <summary>
+    /// Tema personalizado de MudBlazor con los colores de la guardería.
+    /// Se puede cambiar completamente desde aquí sin tocar los componentes.
+    /// </summary>
+    private readonly MudTheme _tema = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#0d6efd",
+            PrimaryDarken = "#0a58ca",
+            Secondary = "#6f42c1",
+            AppbarBackground = "#ffffff",
+            AppbarText = "#1a1a2e",
+            DrawerBackground = "#1e2a3a",
+            DrawerText = "#c9d1d9",
+            DrawerIcon = "#c9d1d9",
+            Background = "#f5f7fb",
+            Surface = "#ffffff"
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = ["Roboto", "Segoe UI", "sans-serif"] }
+        },
+        LayoutProperties = new LayoutProperties
+        {
+            DrawerWidthLeft = "260px",
+            AppbarHeight = "60px"
+        }
+    };
+}

@@ -1,0 +1,28 @@
+@page "/"
+@* Página raíz: redirige al dashboard según el rol autenticado, o al login si no hay sesión. *@
+@inject NavigationManager NavManager
+@inject AuthenticationStateProvider AuthStateProvider
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            NavManager.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        // Redirigir al dashboard correspondiente según el rol
+        if (user.IsInRole("Administrador"))
+            NavManager.NavigateTo("/admin/dashboard", replace: true);
+        else if (user.IsInRole("Padre"))
+            NavManager.NavigateTo("/padre/dashboard", replace: true);
+        else if (user.IsInRole("Educadora"))
+            NavManager.NavigateTo("/educadora/dashboard", replace: true);
+        else
+            NavManager.NavigateTo("/login", replace: true);
+    }
+}

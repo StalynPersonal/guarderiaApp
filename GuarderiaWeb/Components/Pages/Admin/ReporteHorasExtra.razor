@@ -1,0 +1,399 @@
+@page "/admin/horas-extra"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Horas Extra del Mes — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Horas extra del mes</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int" @bind-Value="_mes" Label="Mes" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="1">Enero</MudSelectItem>
+                    <MudSelectItem T="int" Value="2">Febrero</MudSelectItem>
+                    <MudSelectItem T="int" Value="3">Marzo</MudSelectItem>
+                    <MudSelectItem T="int" Value="4">Abril</MudSelectItem>
+                    <MudSelectItem T="int" Value="5">Mayo</MudSelectItem>
+                    <MudSelectItem T="int" Value="6">Junio</MudSelectItem>
+                    <MudSelectItem T="int" Value="7">Julio</MudSelectItem>
+                    <MudSelectItem T="int" Value="8">Agosto</MudSelectItem>
+                    <MudSelectItem T="int" Value="9">Septiembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="10">Octubre</MudSelectItem>
+                    <MudSelectItem T="int" Value="11">Noviembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="12">Diciembre</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField @bind-Value="_anio" Label="Año" Min="2020" Max="2099" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect T="string" @bind-Value="_filtroAplicado" Label="Estado" Variant="Variant.Outlined">
+                    <MudSelectItem T="string" Value="@("todos")">Todos</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("pendiente")">Pendiente de aplicar</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("aplicado")">Aplicado en factura</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando horas extra..." />
+}
+else if (_generado)
+{
+    @* ── KPIs ───────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Registros totales</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_filas.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #fd7e14;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Minutos extra totales</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_filas.Sum(f => f.MinutosExtra)</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Costo total</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Success">
+                        $@_filas.Sum(f => f.Costo).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pendiente de facturar</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Error">
+                        $@_filas.Where(f => !f.Aplicado).Sum(f => f.Costo).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_filas.Count > 0)
+    {
+        <MudDataGrid T="HoraExtraRowDto" Items="_filas" Dense="true" Hover="true"
+                     Striped="true" Elevation="2" Filterable="true">
+            <Columns>
+                <PropertyColumn Property="x => x.Fecha" Title="Fecha" Format="dd/MM/yyyy" />
+                <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+                <PropertyColumn Property="x => x.Grupo" Title="Grupo" />
+                <TemplateColumn Title="Minutos extra">
+                    <CellTemplate>
+                        <MudChip T="string" Color="Color.Warning" Size="Size.Small">
+                            @context.Item.MinutosExtra min
+                        </MudChip>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Costo">
+                    <CellTemplate>
+                        <MudText Class="fw-bold">$@context.Item.Costo.ToString("N2")</MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Estado">
+                    <CellTemplate>
+                        @if (context.Item.Aplicado)
+                        {
+                            <MudChip T="string" Color="Color.Success" Size="Size.Small">Facturado</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Color="Color.Warning" Size="Size.Small">Pendiente</MudChip>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                @* ── Acciones: solo si no está facturado ── *@
+                <TemplateColumn Title="" Sortable="false" Filterable="false">
+                    <CellTemplate>
+                        @if (!context.Item.Aplicado)
+                        {
+                            <MudStack Row="true" Spacing="0">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                               Size="Size.Small" Color="Color.Primary"
+                                               title="Ajustar minutos"
+                                               OnClick="@(() => AbrirAjuste(context.Item))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever"
+                                               Size="Size.Small" Color="Color.Error"
+                                               title="Eliminar hora extra"
+                                               OnClick="@(() => EliminarHoraExtra(context.Item))" />
+                            </MudStack>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+            <ToolBarContent>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel" Class="mt-0">
+                    Exportar Excel
+                </MudButton>
+            </ToolBarContent>
+            <PagerContent>
+                <MudDataGridPager T="HoraExtraRowDto" PageSizeOptions="[25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">
+            No hay registros de horas extra para @NombreMes(_mes) @_anio con el filtro seleccionado.
+        </MudAlert>
+    }
+}
+
+@* ── Dialog: ajustar minutos de hora extra ────────────────────────────── *@
+<MudDialog @bind-Visible="_ajusteVisible" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Edit" Class="me-2" />
+            Ajustar hora extra — @_ajusteItem?.NombreNino
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+            Fecha: @_ajusteItem?.Fecha.ToString("dd/MM/yyyy") · Costo actual: $@(_ajusteItem?.Costo.ToString("N2"))
+        </MudText>
+        <MudNumericField @bind-Value="_ajusteMinutos"
+                         Label="Nuevos minutos (0 = eliminar el cobro)"
+                         Min="0" Max="480"
+                         Variant="Variant.Outlined"
+                         HelperText="Ingresa 0 para quitar el cobro completamente" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _ajusteVisible = false)">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="GuardarAjuste" Disabled="_guardandoAjuste">
+            @(_guardandoAjuste ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private int _mes = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+    private string _filtroAplicado = "todos";
+    private bool _cargando;
+    private bool _generado;
+    private List<HoraExtraRowDto> _filas = [];
+
+    protected override async Task OnInitializedAsync() => await Generar();
+
+    /// <summary>Carga las horas extra del mes con JOIN para evitar CTEs de EF Core 9.</summary>
+    private async Task Generar()
+    {
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            // Proyectar DateOnly directamente — ToDateTime no es traducible por EF Core 9
+            var query = from h in Db.HorasExtra
+                        join a in Db.Asistencias on h.AsistenciaId equals a.Id
+                        join n in Db.Ninos on a.NinoId equals n.Id
+                        join g in Db.Grupos on n.GrupoId equals g.Id into gj
+                        from g in gj.DefaultIfEmpty()
+                        where a.Fecha.Month == _mes && a.Fecha.Year == _anio
+                        select new
+                        {
+                            h.Id,
+                            Fecha        = a.Fecha,
+                            NombreNino   = n.Nombre + " " + n.Apellido,
+                            Grupo        = g != null ? g.Nombre : "—",
+                            h.MinutosExtra,
+                            Costo        = h.CostoCalculado,
+                            h.Aplicado
+                        };
+
+            // Filtro por estado en SQL
+            if (_filtroAplicado == "pendiente")
+                query = query.Where(x => !x.Aplicado);
+            else if (_filtroAplicado == "aplicado")
+                query = query.Where(x => x.Aplicado);
+
+            // Ordenar en memoria para evitar ToDateTime en SQL
+            var raw = await query.ToListAsync();
+            _filas = raw
+                .OrderBy(x => x.Fecha)
+                .ThenBy(x => x.NombreNino)
+                .Select(x => new HoraExtraRowDto
+                {
+                    Id           = x.Id,
+                    Fecha        = x.Fecha,
+                    NombreNino   = x.NombreNino,
+                    Grupo        = x.Grupo,
+                    MinutosExtra = x.MinutosExtra,
+                    Costo        = x.Costo,
+                    Aplicado     = x.Aplicado
+                }).ToList();
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => m.ToString()
+    };
+
+    // ── Estado del dialog de ajuste ──────────────────────────────────────
+    private bool _ajusteVisible;
+    private bool _guardandoAjuste;
+    private HoraExtraRowDto? _ajusteItem;
+    private int _ajusteMinutos;
+
+    private void AbrirAjuste(HoraExtraRowDto item)
+    {
+        _ajusteItem    = item;
+        _ajusteMinutos = item.MinutosExtra;
+        _ajusteVisible = true;
+    }
+
+    /// <summary>
+    /// Guarda el ajuste de minutos. Si es 0 elimina el registro;
+    /// si cambia, recalcula el costo usando la misma tarifa original (CostoPor30Min).
+    /// </summary>
+    private async Task GuardarAjuste()
+    {
+        if (_ajusteItem is null) return;
+        _guardandoAjuste = true;
+        try
+        {
+            var horaExtra = await Db.HorasExtra.FindAsync(_ajusteItem.Id);
+            if (horaExtra is null) return;
+
+            if (_ajusteMinutos <= 0)
+            {
+                // Eliminar el registro — el padre no paga ese extra
+                Db.HorasExtra.Remove(horaExtra);
+                Snackbar.Add("Hora extra eliminada.", Severity.Success);
+            }
+            else
+            {
+                // Recalcular costo proporcionalmente al costo original
+                var costoPorMinuto = _ajusteItem.MinutosExtra > 0
+                    ? _ajusteItem.Costo / _ajusteItem.MinutosExtra
+                    : 0m;
+                horaExtra.MinutosExtra    = _ajusteMinutos;
+                horaExtra.CostoCalculado  = Math.Round(costoPorMinuto * _ajusteMinutos, 2);
+                Snackbar.Add($"Hora extra ajustada a {_ajusteMinutos} min.", Severity.Success);
+            }
+
+            await Db.SaveChangesAsync();
+            _ajusteVisible = false;
+            await Generar(); // recargar tabla
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardandoAjuste = false;
+        }
+    }
+
+    /// <summary>Elimina directamente la hora extra sin pasar por el dialog.</summary>
+    private async Task EliminarHoraExtra(HoraExtraRowDto item)
+    {
+        try
+        {
+            var horaExtra = await Db.HorasExtra.FindAsync(item.Id);
+            if (horaExtra is null) return;
+            Db.HorasExtra.Remove(horaExtra);
+            await Db.SaveChangesAsync();
+            _filas.Remove(item);
+            Snackbar.Add($"Hora extra de {item.NombreNino} eliminada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Exporta la tabla de horas extra a Excel usando ClosedXML.</summary>
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add($"HorasExtra {_mes:D2}-{_anio}");
+
+            string[] headers = ["Fecha", "Niño", "Grupo", "Minutos extra", "Costo", "Estado"];
+            for (int i = 0; i < headers.Length; i++)
+            {
+                ws.Cell(1, i + 1).Value = headers[i];
+                ws.Cell(1, i + 1).Style.Font.Bold = true;
+                ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#0d6efd");
+                ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White;
+            }
+
+            int row = 2;
+            foreach (var f in _filas)
+            {
+                ws.Cell(row, 1).Value = f.Fecha.ToString("dd/MM/yyyy");
+                ws.Cell(row, 2).Value = f.NombreNino;
+                ws.Cell(row, 3).Value = f.Grupo;
+                ws.Cell(row, 4).Value = f.MinutosExtra;
+                ws.Cell(row, 5).Value = (double)f.Costo;
+                ws.Cell(row, 5).Style.NumberFormat.Format = "#,##0.00";
+                ws.Cell(row, 6).Value = f.Aplicado ? "Facturado" : "Pendiente";
+                row++;
+            }
+
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            var base64 = Convert.ToBase64String(ms.ToArray());
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", base64,
+                $"horas_extra_{_anio}_{_mes:D2}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error al exportar: {ex.Message}", Severity.Error); }
+    }
+
+    private class HoraExtraRowDto
+    {
+        public int Id { get; set; }
+        public DateOnly Fecha { get; set; }
+        public string NombreNino { get; set; } = string.Empty;
+        public string Grupo { get; set; } = string.Empty;
+        public int MinutosExtra { get; set; }
+        public decimal Costo { get; set; }
+        public bool Aplicado { get; set; }
+    }
+}

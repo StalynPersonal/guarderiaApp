@@ -1,0 +1,459 @@
+@page "/padre"
+@page "/padre/dashboard"
+@attribute [Authorize(Policy = "SoloPadre")]
+@using GuarderiaWeb.Models.Enums
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject IAuthService AuthService
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Mi Panel — Creceré</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+    <MudText Typo="Typo.h5" Class="fw-bold">Bienvenido, @_nombrePadre</MudText>
+    <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                   Title="Actualizar"
+                   Color="Color.Default"
+                   Size="Size.Small"
+                   Disabled="_cargando"
+                   OnClick="Refrescar" />
+</MudStack>
+
+@* Banner de estado de verificación *@
+@if (_estadoVerificacion == EstadoVerificacionPadre.Pendiente)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4" Icon="@Icons.Material.Filled.MarkEmailUnread">
+        <MudStack Row="false" Spacing="1">
+            <MudText Typo="Typo.body2">
+                <strong>Verifique su correo electrónico.</strong>
+                Le enviamos un enlace de verificación a su correo. Haga click en él para continuar.
+                Si no lo recibió, revise su carpeta de spam.
+            </MudText>
+            <MudButton Variant="Variant.Text"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Color="Color.Warning"
+                       Disabled="_reenviando"
+                       OnClick="ReenviarVerificacion"
+                       Style="align-self: flex-start; padding-left: 0;">
+                @if (_reenviando)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-1" />
+                }
+                Reenviar correo de verificación
+            </MudButton>
+        </MudStack>
+    </MudAlert>
+}
+else if (_estadoVerificacion == EstadoVerificacionPadre.EmailVerificado)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" Icon="@Icons.Material.Filled.HourglassTop">
+        <MudText Typo="Typo.body2">
+            <strong>Cuenta en revisión.</strong>
+            Su correo fue verificado correctamente. Un administrador revisará y aprobará su cuenta en breve.
+            Recibirá una notificación cuando esté lista.
+        </MudText>
+    </MudAlert>
+}
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando información..." />
+}
+else
+{
+    @* KPIs del padre *@
+    <MudGrid Spacing="3" Class="mb-4">
+
+        @* Niños activos *@
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Mis niños</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">@_totalNinos</MudText>
+                        </div>
+                        <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Large">
+                            <MudIcon Icon="@Icons.Material.Filled.ChildCare" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Facturas pendientes *@
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="@($"border-left: 4px solid {(_facturasPendientes > 0 ? "#ffc107" : "#28a745")};")">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Facturas pendientes</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">@_facturasPendientes</MudText>
+                            @if (_facturasVencidas > 0)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">@_facturasVencidas vencidas</MudText>
+                            }
+                        </div>
+                        <MudAvatar Style="@($"background-color: {(_facturasPendientes > 0 ? "#ffc107" : "#28a745")};")">
+                            <MudIcon Icon="@Icons.Material.Filled.Receipt" Style="color: white;" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Próximo vencimiento *@
+        <MudItem xs="12" sm="4">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Próximo vencimiento</MudText>
+                            <MudText Typo="Typo.h6" Class="fw-bold mt-1">
+                                @(_proximoVencimiento.HasValue
+                                    ? _proximoVencimiento.Value.ToString("dd/MM/yyyy")
+                                    : "Sin facturas")
+                            </MudText>
+                            @if (_montoProximoVencimiento > 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    $@_montoProximoVencimiento.ToString("N2")
+                                </MudText>
+                            }
+                        </div>
+                        <MudAvatar Style="background-color: #6c757d;" Variant="Variant.Filled">
+                            <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Style="color: white;" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+
+    @* Alertas de facturas vencidas *@
+    @if (_facturasVencidas > 0)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4" Icon="@Icons.Material.Filled.Warning">
+            Tiene <strong>@_facturasVencidas factura(s) vencida(s)</strong>.
+            <MudLink Href="/padre/facturas" Class="ms-2">Ver facturas</MudLink>
+        </MudAlert>
+    }
+
+    @* Actividades de hoy por niño *@
+    <MudGrid Spacing="3">
+
+        @foreach (var nino in _ninos)
+        {
+            <MudItem xs="12" md="@((_ninos.Count > 1) ? 6 : 12)">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudAvatar Color="Color.Primary" Size="Size.Small">
+                                    @nino.Nombre[0]
+                                </MudAvatar>
+                                <div>
+                                    <MudText Typo="Typo.h6">@nino.NombreCompleto</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @nino.Grupo — @nino.EdadMeses meses — @nino.NombreTanda
+                                    </MudText>
+                                </div>
+                            </MudStack>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            @* Estado de asistencia hoy *@
+                            <MudChip T="string"
+                                     Color="@ObtenerColorAsistencia(nino.EstadoHoy)"
+                                     Size="Size.Small">
+                                @DescripcionAsistencia(nino.EstadoHoy, nino.HoraEntrada)
+                            </MudChip>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+
+                        @* Timeline de actividades del día *@
+                        @if (nino.Actividades.Any())
+                        {
+                            <MudTimeline TimelinePosition="TimelinePosition.Start">
+                                @foreach (var act in nino.Actividades.Take(5))
+                                {
+                                    <MudTimelineItem Color="ObtenerColorActividad(act.Tipo)"
+                                                     Size="Size.Small">
+                                        <MudStack>
+                                            <MudText Typo="Typo.body2">
+                                                <strong>@act.Hora</strong> — @act.Descripcion
+                                            </MudText>
+                                        </MudStack>
+                                    </MudTimelineItem>
+                                }
+                            </MudTimeline>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                No hay actividades registradas hoy.
+                            </MudText>
+                        }
+
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   Href="@($"/padre/reporte-diario/{nino.Id}")">
+                            Ver reporte completo
+                        </MudButton>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Text"
+                                   Color="Color.Secondary"
+                                   Href="/padre/checkin">
+                            Check-in / Check-out
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+
+        @* Si no tiene niños registrados *@
+        @if (_ninos.Count == 0)
+        {
+            <MudItem xs="12">
+                <MudAlert Severity="Severity.Info">
+                    No tiene niños registrados.
+                    @if (_estadoVerificacion == EstadoVerificacionPadre.Verificado)
+                    {
+                        <MudLink Href="/padre/registro-nino" Class="ms-2">Registrar niño</MudLink>
+                    }
+                </MudAlert>
+            </MudItem>
+        }
+
+    </MudGrid>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _reenviando = false;
+    private int _padreId;
+    private string _nombrePadre = string.Empty;
+    private EstadoVerificacionPadre? _estadoVerificacion;
+
+    /* ─── KPIs ─── */
+    private int _totalNinos;
+    private int _facturasPendientes;
+    private int _facturasVencidas;
+    private DateOnly? _proximoVencimiento;
+    private decimal _montoProximoVencimiento;
+
+    /* ─── Datos por niño ─── */
+    private List<NinoDashboardDto> _ninos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>Permite al padre refrescar manualmente el panel para ver cambios recientes.</summary>
+    private async Task Refrescar()
+    {
+        _ninos.Clear();
+        await CargarDatos();
+    }
+
+    /// <summary>Carga toda la información del dashboard del padre autenticado.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        _ninos.Clear();
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+
+        try
+        {
+            _padreId = await CurrentUser.GetPadreIdAsync();
+            var padreId = _padreId;
+            _estadoVerificacion = await CurrentUser.GetEstadoVerificacionAsync();
+            if (padreId == 0) return;
+
+            var padre = await Db.Padres
+                .Where(p => p.Id == padreId)
+                .Select(p => new { p.Id, p.UsuarioId })
+                .FirstOrDefaultAsync();
+
+            if (padre is null) return;
+
+            var usuario = await Db.Usuarios
+                .Where(u => u.Id == padre.UsuarioId)
+                .Select(u => new { u.Nombre })
+                .FirstOrDefaultAsync();
+
+            _nombrePadre = usuario?.Nombre ?? "";
+
+            // Niños activos del padre
+            var ninos = await Db.Ninos
+                .Where(n => n.PadreId == padre.Id && n.Activo)
+                .Select(n => new { n.Id, n.Nombre, n.Apellido, n.GrupoId, n.FechaNacimiento })
+                .ToListAsync();
+
+            var grupoNombres = await Db.Grupos
+                .Select(g => new { g.Id, g.Nombre })
+                .ToDictionaryAsync(g => g.Id, g => g.Nombre);
+
+            _totalNinos = ninos.Count;
+
+            // Facturas del padre
+            var facturas = await Db.Facturas
+                .Where(f => f.PadreId == padre.Id
+                         && (f.EstadoPago == EstadoPago.Pendiente || f.EstadoPago == EstadoPago.Vencida))
+                .OrderBy(f => f.FechaVencimiento)
+                .ToListAsync();
+
+            _facturasPendientes = facturas.Count;
+            _facturasVencidas = facturas.Count(f => f.EstadoPago == EstadoPago.Vencida);
+
+            var primera = facturas.FirstOrDefault();
+            if (primera is not null)
+            {
+                _proximoVencimiento = DateOnly.FromDateTime(primera.FechaVencimiento);
+                _montoProximoVencimiento = primera.Total;
+            }
+
+            // Cargar actividades de hoy por cada niño
+            foreach (var nino in ninos)
+            {
+                // Tanda actual
+                var inscripcionRaw = await Db.Inscripciones
+                    .Where(i => i.NinoId == nino.Id
+                             && i.Mes == hoy.Month
+                             && i.Anio == hoy.Year
+                             && i.Activo)
+                    .Select(i => new { i.TandaId })
+                    .FirstOrDefaultAsync();
+
+                string? nombreTanda = null;
+                if (inscripcionRaw is not null)
+                    nombreTanda = await Db.Tandas
+                        .Where(t => t.Id == inscripcionRaw.TandaId)
+                        .Select(t => t.Nombre)
+                        .FirstOrDefaultAsync();
+
+                // Asistencia de hoy
+                var asistencia = await Db.Asistencias
+                    .FirstOrDefaultAsync(a => a.NinoId == nino.Id && a.Fecha == hoy);
+
+                // Actividades de hoy
+                var actividades = await Db.Actividades
+                    .Where(a => a.NinoId == nino.Id && a.Fecha == hoy)
+                    .OrderBy(a => a.Hora)
+                    .Select(a => new ActividadResumenDto
+                    {
+                        Tipo = a.Tipo,
+                        Hora = a.Hora.ToString("HH:mm"),
+                        Descripcion = a.Descripcion ?? a.Tipo.ToString()
+                    })
+                    .ToListAsync();
+
+                _ninos.Add(new NinoDashboardDto
+                {
+                    Id = nino.Id,
+                    Nombre = nino.Nombre,
+                    NombreCompleto = nino.Nombre + " " + nino.Apellido,
+                    EdadMeses = CalculadoraHoras.EdadEnMeses(DateOnly.FromDateTime(nino.FechaNacimiento)),
+                    Grupo = nino.GrupoId.HasValue && grupoNombres.TryGetValue(nino.GrupoId.Value, out var gn) ? gn : "Sin grupo",
+                    NombreTanda = nombreTanda ?? "Sin tanda",
+                    EstadoHoy = asistencia?.Estado,
+                    HoraEntrada = asistencia?.HoraEntrada?.ToString("HH:mm"),
+                    Actividades = actividades
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar el panel: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Retorna el color del chip de estado de asistencia.</summary>
+    private static Color ObtenerColorAsistencia(EstadoAsistencia? estado) => estado switch
+    {
+        EstadoAsistencia.Presente => Color.Success,
+        EstadoAsistencia.Ausente => Color.Error,
+        EstadoAsistencia.TardanzaEntrada => Color.Warning,
+        EstadoAsistencia.SalidaTemprana => Color.Info,
+        _ => Color.Default
+    };
+
+    /// <summary>Retorna el texto descriptivo del estado de asistencia.</summary>
+    private static string DescripcionAsistencia(EstadoAsistencia? estado, string? horaEntrada) => estado switch
+    {
+        EstadoAsistencia.Presente => $"Presente{(horaEntrada is not null ? $" — {horaEntrada}" : "")}",
+        EstadoAsistencia.Ausente => "Ausente hoy",
+        EstadoAsistencia.TardanzaEntrada => "Tardanza",
+        EstadoAsistencia.SalidaTemprana => "Salida temprana",
+        _ => "Sin registrar"
+    };
+
+    /// <summary>Retorna el color del marcador de timeline según el tipo de actividad.</summary>
+    private static Color ObtenerColorActividad(TipoActividad tipo) => tipo switch
+    {
+        TipoActividad.Alimentacion => Color.Success,
+        TipoActividad.Siesta => Color.Info,
+        TipoActividad.CambioPanal => Color.Secondary,
+        TipoActividad.Incidente => Color.Error,
+        TipoActividad.EstadoAnimo => Color.Warning,
+        _ => Color.Default
+    };
+
+    /// <summary>Genera un nuevo token de verificación y reenvía el correo al padre.</summary>
+    private async Task ReenviarVerificacion()
+    {
+        _reenviando = true;
+        try
+        {
+            var baseUrl = NavManager.BaseUri.TrimEnd('/');
+            var (exito, error) = await AuthService.ReenviarVerificacionEmailAsync(_padreId, baseUrl);
+
+            if (exito)
+                Snackbar.Add("Correo de verificación reenviado. Revise su bandeja de entrada.", Severity.Success);
+            else
+                Snackbar.Add(error ?? "No se pudo reenviar el correo.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _reenviando = false;
+        }
+    }
+
+    /* ─── DTOs del componente ─── */
+
+    private class NinoDashboardDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public int EdadMeses { get; set; }
+        public string Grupo { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public EstadoAsistencia? EstadoHoy { get; set; }
+        public string? HoraEntrada { get; set; }
+        public List<ActividadResumenDto> Actividades { get; set; } = [];
+    }
+
+    private class ActividadResumenDto
+    {
+        public TipoActividad Tipo { get; set; }
+        public string Hora { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+    }
+}

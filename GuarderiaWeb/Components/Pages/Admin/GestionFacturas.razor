@@ -1,0 +1,618 @@
+@page "/admin/facturas"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IFacturacionService FacturacionService
+@inject INotaCreditoService NotaCreditoService
+@inject ICurrentUserService CurrentUser
+@inject INotificacionDispatcher NotificacionDispatcher
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager NavManager
+
+<PageTitle>Facturas — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">Facturas</MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AbrirDialogGenerar">
+        Generar factura
+    </MudButton>
+</MudStack>
+
+@* ── Filtros ──────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="_filtroMes" Label="Mes" Variant="Variant.Outlined" Clearable="true">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        var mes = m;
+                        <MudSelectItem T="int?" Value="@((int?)mes)">@NombreMes(mes)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudNumericField @bind-Value="_filtroAnio" Label="Año" Variant="Variant.Outlined"
+                                 Min="2024" Max="2030" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="_filtroEstado" Label="Estado" Variant="Variant.Outlined" Clearable="true">
+                    <MudSelectItem T="EstadoPago?" Value="@((EstadoPago?)EstadoPago.Pendiente)">Pendiente</MudSelectItem>
+                    <MudSelectItem T="EstadoPago?" Value="@((EstadoPago?)EstadoPago.Pagada)">Pagada</MudSelectItem>
+                    <MudSelectItem T="EstadoPago?" Value="@((EstadoPago?)EstadoPago.Vencida)">Vencida</MudSelectItem>
+                    <MudSelectItem T="EstadoPago?" Value="@((EstadoPago?)EstadoPago.Anulada)">Anulada</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_filtroBusqueda" Label="Buscar niño o padre"
+                              Variant="Variant.Outlined" Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Immediate="true" />
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+    <MudCardActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Search"
+                   OnClick="CargarFacturas" Disabled="_cargando">
+            Buscar
+        </MudButton>
+        <MudButton Variant="Variant.Text" OnClick="LimpiarFiltros">Limpiar</MudButton>
+    </MudCardActions>
+</MudCard>
+
+@* ── Tabla ────────────────────────────────────────────────────────────── *@
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando facturas..." />
+}
+else
+{
+    <MudDataGrid T="FacturaRowDto"
+                 Items="_facturas"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2"
+                 Filterable="false">
+        <Columns>
+            <PropertyColumn Property="x => x.NumeroFactura" Title="# Factura" />
+            <PropertyColumn Property="x => x.NumeroComprobante" Title="NCF" />
+            <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+            <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+            <TemplateColumn Title="Período">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2">@NombreMes(context.Item.Mes) @context.Item.Anio</MudText>
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.Total" Title="Total" Format="N2" />
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small"
+                             Color="@ColorEstado(context.Item.EstadoPago)">
+                        @context.Item.EstadoPago
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Emisión">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2">@context.Item.FechaEmision.ToString("dd/MM/yyyy")</MudText>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Acciones" Sortable="false">
+                <CellTemplate>
+                    <MudStack Row="true" Spacing="1">
+                        @* Ver detalle — siempre disponible *@
+                        <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       Title="Ver detalle"
+                                       OnClick="@(() => NavManager.NavigateTo($"/admin/factura/{context.Item.Id}"))" />
+                        @* Reenviar notificación al padre — disponible para cualquier factura no anulada *@
+                        @if (context.Item.EstadoPago != EstadoPago.Anulada)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Send"
+                                           Size="Size.Small"
+                                           Color="Color.Info"
+                                           Title="Reenviar notificación al padre"
+                                           Disabled="_reenviando"
+                                           OnClick="@(() => ConfirmarReenviarNotificacion(context.Item))" />
+                        }
+                        @* Nota de crédito — solo para facturas pagadas *@
+                        @if (context.Item.EstadoPago == EstadoPago.Pagada)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.RemoveCircleOutline"
+                                           Size="Size.Small"
+                                           Color="Color.Warning"
+                                           Title="Emitir nota de crédito"
+                                           OnClick="@(() => AbrirDialogNC(context.Item))" />
+                        }
+                        @* Anular — solo si no está pagada ni anulada *@
+                        @if (context.Item.EstadoPago != EstadoPago.Anulada
+                          && context.Item.EstadoPago != EstadoPago.Pagada)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Cancel"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           Title="Anular factura"
+                                           Disabled="_reenviando"
+                                           OnClick="@(() => ConfirmarAnulacion(context.Item))" />
+                        }
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <PagerContent>
+            <MudDataGridPager T="FacturaRowDto" PageSizeOptions="[15, 25, 50]" />
+        </PagerContent>
+    </MudDataGrid>
+
+    @if (!_facturas.Any())
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-3">
+            No se encontraron facturas con los filtros seleccionados.
+        </MudAlert>
+    }
+}
+
+@* ── Dialog generar factura individual ──────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogVisible" Options="_dialogOpts">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Class="me-2" />
+            Generar factura individual
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-2">
+            <MudSelect @bind-Value="_gNinoId" Label="Niño" Variant="Variant.Outlined"
+                       HelperText="Solo niños activos con tanda asignada">
+                @foreach (var n in _ninosDisponibles)
+                {
+                    <MudSelectItem Value="@n.Id">@n.NombreCompleto — @n.NombreTanda</MudSelectItem>
+                }
+            </MudSelect>
+            <MudGrid Spacing="2">
+                <MudItem xs="7">
+                    <MudSelect @bind-Value="_gMes" Label="Mes" Variant="Variant.Outlined">
+                        @for (int m = 1; m <= 12; m++)
+                        {
+                            var mes = m;
+                            <MudSelectItem Value="@mes">@NombreMes(mes)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="5">
+                    <MudNumericField @bind-Value="_gAnio" Label="Año" Variant="Variant.Outlined"
+                                     Min="2024" Max="2030" />
+                </MudItem>
+            </MudGrid>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialog">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="GenerarIndividual"
+                   Disabled="_generando || _gNinoId == 0">
+            @(_generando ? "Generando..." : "Generar factura")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ── Diálogo: emitir nota de crédito ─────────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogNcVisible" Options="_dialogOpts">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.RemoveCircleOutline" Class="me-2" Color="Color.Warning" />
+            Emitir nota de crédito
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_ncFactura is not null)
+        {
+            <MudStack Spacing="3" Class="pt-2">
+                @* Resumen de saldos de la factura original *@
+                <MudGrid Spacing="2">
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Factura</MudText>
+                        <MudText Typo="Typo.body2">
+                            <strong>@_ncFactura.NumeroFactura</strong>
+                            <span class="mud-text-secondary ms-1 font-monospace">(@_ncFactura.NumeroComprobante)</span> —
+                            @_ncFactura.NombreNino (@NombreMes(_ncFactura.Mes) @_ncFactura.Anio)
+                        </MudText>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudPaper Elevation="0" Class="pa-2 mud-background-gray rounded">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Total factura</MudText>
+                            <MudText Typo="Typo.body1" Class="fw-bold">$@_ncFactura.Total.ToString("N2")</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudPaper Elevation="0" Class="pa-2 mud-background-gray rounded">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Ya acreditado</MudText>
+                            <MudText Typo="Typo.body1" Class="fw-bold"
+                                     Style="@(_ncYaAcreditado > 0 ? "color:#dc3545;" : "")">
+                                $@_ncYaAcreditado.ToString("N2")
+                            </MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudPaper Elevation="0" Class="pa-2 rounded"
+                                  Style="@(_ncDisponible > 0 ? "background:#d1fae5;" : "background:#fee2e2;")">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Disponible para NC</MudText>
+                            <MudText Typo="Typo.body1" Class="fw-bold"
+                                     Style="@(_ncDisponible > 0 ? "color:#065f46;" : "color:#991b1b;")">
+                                $@_ncDisponible.ToString("N2")
+                            </MudText>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+                @if (_ncDisponible <= 0)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">
+                        Esta factura ya tiene el 100% acreditado. No se pueden emitir más notas de crédito.
+                    </MudAlert>
+                }
+
+                <MudNumericField @bind-Value="_ncMonto"
+                                 Label="Monto a acreditar"
+                                 Variant="Variant.Outlined"
+                                 Adornment="Adornment.Start"
+                                 AdornmentText="$"
+                                 Min="0.01m"
+                                 Max="@_ncDisponible"
+                                 Format="N2"
+                                 HelperText="@($"Máximo disponible: ${_ncDisponible:N2}")" />
+
+                <MudTextField @bind-Value="_ncMotivo"
+                              Label="Motivo de la nota de crédito"
+                              Variant="Variant.Outlined"
+                              Lines="3"
+                              MaxLength="500"
+                              HelperText="Aparecerá en el comprobante fiscal. Máx. 500 caracteres."
+                              Placeholder="Ej: Ajuste por cobro duplicado de hora extra del 15/05/2026..." />
+
+                @if (!string.IsNullOrEmpty(_ncError))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">@_ncError</MudAlert>
+                }
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialogNC">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Warning"
+                   StartIcon="@Icons.Material.Filled.CheckCircle"
+                   OnClick="EmitirNC"
+                   Disabled="@(_emitiendoNc || _ncMonto <= 0 || string.IsNullOrWhiteSpace(_ncMotivo))">
+            @(_emitiendoNc ? "Emitiendo..." : "Emitir NC")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _generando;
+    private bool _reenviando;
+    private bool _dialogVisible;
+
+    /* ─── Estado diálogo nota de crédito ─── */
+    private bool _dialogNcVisible;
+    private bool _emitiendoNc;
+    private FacturaRowDto? _ncFactura;
+    private decimal _ncMonto;
+    private decimal _ncYaAcreditado;
+    private decimal _ncDisponible;
+    private string _ncMotivo = string.Empty;
+    private string? _ncError;
+
+    /* ─── Filtros ─── */
+    private int? _filtroMes = DateTime.Today.Month;
+    private int _filtroAnio = DateTime.Today.Year;
+    private EstadoPago? _filtroEstado;
+    private string _filtroBusqueda = string.Empty;
+
+    /* ─── Datos ─── */
+    private List<FacturaRowDto> _facturas = [];
+    private List<NinoSelectDto> _ninosDisponibles = [];
+
+    /* ─── Campos formulario generar ─── */
+    private int _gNinoId;
+    private int _gMes = DateTime.Today.Month;
+    private int _gAnio = DateTime.Today.Year;
+
+    private readonly DialogOptions _dialogOpts = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+
+    protected override async Task OnInitializedAsync() => await CargarFacturas();
+
+    private async Task CargarFacturas()
+    {
+        _cargando = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var query = db.Facturas
+                .Include(f => f.Nino)
+                .Include(f => f.Padre).ThenInclude(p => p.Usuario)
+                .AsQueryable();
+
+            if (_filtroMes.HasValue)
+                query = query.Where(f => f.Mes == _filtroMes.Value);
+
+            query = query.Where(f => f.Anio == _filtroAnio);
+
+            if (_filtroEstado.HasValue)
+                query = query.Where(f => f.EstadoPago == _filtroEstado.Value);
+
+            if (!string.IsNullOrWhiteSpace(_filtroBusqueda))
+            {
+                var busq = _filtroBusqueda.Trim().ToLower();
+                query = query.Where(f =>
+                    (f.Nino.Nombre + " " + f.Nino.Apellido).ToLower().Contains(busq) ||
+                    (f.Padre.Usuario.Nombre + " " + f.Padre.Usuario.Apellido).ToLower().Contains(busq) ||
+                    f.NumeroComprobante.ToLower().Contains(busq));
+            }
+
+            _facturas = await query
+                .OrderByDescending(f => f.FechaEmision)
+                .Select(f => new FacturaRowDto
+                {
+                    Id                  = f.Id,
+                    NumeroFactura       = f.NumeroFactura,
+                    NumeroComprobante   = f.NumeroComprobante,
+                    NombreNino          = f.Nino.Nombre + " " + f.Nino.Apellido,
+                    NombrePadre         = f.Padre.Usuario.Nombre + " " + f.Padre.Usuario.Apellido,
+                    PadreUsuarioId      = f.Padre.UsuarioId,
+                    Mes                 = f.Mes,
+                    Anio                = f.Anio,
+                    Total               = f.Total,
+                    EstadoPago          = f.EstadoPago,
+                    FechaEmision        = f.FechaEmision
+                })
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar facturas: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task AbrirDialogGenerar()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        // Niños activos que tienen inscripción activa en algún mes
+        _ninosDisponibles = await (
+            from nino in db.Ninos
+            join inscripcion in db.Inscripciones on nino.Id equals inscripcion.NinoId
+            join tanda in db.Tandas on inscripcion.TandaId equals tanda.Id
+            where nino.Activo && inscripcion.Activo
+                && inscripcion.Mes == _gMes && inscripcion.Anio == _gAnio
+            orderby nino.Apellido, nino.Nombre
+            select new NinoSelectDto
+            {
+                Id            = nino.Id,
+                NombreCompleto = nino.Nombre + " " + nino.Apellido,
+                NombreTanda   = tanda.Nombre
+            }
+        ).ToListAsync();
+
+        _gNinoId = _ninosDisponibles.FirstOrDefault()?.Id ?? 0;
+        _dialogVisible = true;
+    }
+
+    private void CerrarDialog() => _dialogVisible = false;
+
+    private async Task GenerarIndividual()
+    {
+        if (_gNinoId == 0) return;
+
+        _generando = true;
+        try
+        {
+            var adminIdGen = await CurrentUser.GetUsuarioIdAsync();
+            await FacturacionService.GenerarFacturaMensualAsync(_gNinoId, _gMes, _gAnio, adminIdGen);
+            Snackbar.Add("Factura generada correctamente.", Severity.Success);
+            _dialogVisible = false;
+            // Ajustar filtros para mostrar el mes recién facturado
+            _filtroMes = _gMes;
+            _filtroAnio = _gAnio;
+            await CargarFacturas();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _generando = false;
+        }
+    }
+
+    /// <summary>
+    /// Muestra un diálogo de confirmación antes de reenviar la notificación de factura al padre.
+    /// </summary>
+    private async Task ConfirmarReenviarNotificacion(FacturaRowDto factura)
+    {
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, "¿Reenviar notificación?" },
+            { x => x.Mensaje, $"Se reenviará la notificación de la factura {factura.NumeroFactura} a {factura.NombrePadre} ({factura.NombreNino}, {NombreMes(factura.Mes)} {factura.Anio})." },
+            { x => x.TextoBoton, "Reenviar" },
+            { x => x.ColorBoton, Color.Info }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+        if (resultado is { Canceled: true }) return;
+
+        await ReenviarNotificacion(factura);
+    }
+
+    /// <summary>
+    /// Reenvía la notificación de factura generada al padre sin modificar la factura.
+    /// Útil cuando el canal de notificación falló en el momento de emisión.
+    /// </summary>
+    private async Task ReenviarNotificacion(FacturaRowDto factura)
+    {
+        _reenviando = true;
+        try
+        {
+            await NotificacionDispatcher.EnviarAsync(4, factura.PadreUsuarioId, // 4 = FacturaGenerada
+                new Dictionary<string, string>
+                {
+                    ["NumeroComprobante"] = factura.NumeroComprobante,
+                    ["Total"]             = factura.Total.ToString("N2"),
+                    ["Mes"]               = factura.Mes.ToString(),
+                    ["Anio"]              = factura.Anio.ToString(),
+                    ["NombreNino"]        = factura.NombreNino
+                });
+            Snackbar.Add($"Notificación reenviada a {factura.NombrePadre}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al reenviar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _reenviando = false;
+        }
+    }
+
+    private async Task ConfirmarAnulacion(FacturaRowDto factura)
+    {
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, "¿Anular factura?" },
+            { x => x.Mensaje, $"Se anulará la factura {factura.NumeroComprobante} de {factura.NombreNino}. Esta acción no se puede deshacer." },
+            { x => x.TextoBoton, "Anular" },
+            { x => x.ColorBoton, Color.Error }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+        if (resultado is { Canceled: true }) return;
+
+        try
+        {
+            var adminIdAnula = await CurrentUser.GetUsuarioIdAsync();
+            await FacturacionService.AnularFacturaAsync(factura.Id, "Anulada por el administrador", adminIdAnula);
+            Snackbar.Add($"Factura {factura.NumeroComprobante} anulada.", Severity.Success);
+            await CargarFacturas();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Abre el diálogo de nota de crédito pre-cargando el saldo disponible de la factura.</summary>
+    private async Task AbrirDialogNC(FacturaRowDto factura)
+    {
+        _ncFactura       = factura;
+        _ncMotivo        = string.Empty;
+        _ncError         = null;
+        _emitiendoNc     = false;
+        _ncYaAcreditado  = await NotaCreditoService.ObtenerTotalAcreditadoAsync(factura.Id);
+        _ncDisponible    = factura.Total - _ncYaAcreditado;
+        _ncMonto         = _ncDisponible; // sugiere el monto máximo como valor por defecto
+        _dialogNcVisible = true;
+    }
+
+    private void CerrarDialogNC()
+    {
+        _dialogNcVisible = false;
+        _ncFactura       = null;
+    }
+
+    /// <summary>
+    /// Emite la nota de crédito llamando al servicio. Si hay error de validación lo muestra
+    /// en el diálogo sin cerrarlo para que el admin pueda corregir.
+    /// </summary>
+    private async Task EmitirNC()
+    {
+        if (_ncFactura is null) return;
+
+        _emitiendoNc = true;
+        _ncError     = null;
+
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+            var nc = await NotaCreditoService.EmitirAsync(
+                _ncFactura.Id, _ncMonto, _ncMotivo, adminId);
+
+            Snackbar.Add($"Nota de crédito {nc.NumeroComprobante} emitida correctamente.", Severity.Success);
+            _dialogNcVisible = false;
+            await CargarFacturas();
+        }
+        catch (Exception ex)
+        {
+            _ncError = ex.Message;
+        }
+        finally
+        {
+            _emitiendoNc = false;
+        }
+    }
+
+    private void LimpiarFiltros()
+    {
+        _filtroMes = null;
+        _filtroAnio = DateTime.Today.Year;
+        _filtroEstado = null;
+        _filtroBusqueda = string.Empty;
+    }
+
+    private static Color ColorEstado(EstadoPago estado) => estado switch
+    {
+        EstadoPago.Pendiente => Color.Warning,
+        EstadoPago.Pagada    => Color.Success,
+        EstadoPago.Vencida   => Color.Error,
+        EstadoPago.Anulada   => Color.Default,
+        _                    => Color.Default
+    };
+
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Enero",    2 => "Febrero",   3 => "Marzo",
+        4 => "Abril",    5 => "Mayo",       6 => "Junio",
+        7 => "Julio",    8 => "Agosto",     9 => "Septiembre",
+        10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => mes.ToString()
+    };
+
+    /* ─── DTOs ─── */
+
+    private class FacturaRowDto
+    {
+        public int Id { get; set; }
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public int PadreUsuarioId { get; set; }
+        public int Mes { get; set; }
+        public int Anio { get; set; }
+        public decimal Total { get; set; }
+        public EstadoPago EstadoPago { get; set; }
+        public DateTime FechaEmision { get; set; }
+    }
+
+    private class NinoSelectDto
+    {
+        public int Id { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+    }
+}

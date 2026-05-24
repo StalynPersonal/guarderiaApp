@@ -1,0 +1,224 @@
+@page "/admin/configuracion"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject IConfiguracionService ConfiguracionService
+@inject ISnackbar Snackbar
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Configuración del Sistema — Administrador</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Configuración del sistema</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Todos los parámetros del sistema se guardan en la base de datos. Los cambios toman efecto inmediatamente.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando parámetros..." />
+}
+else
+{
+    @* Agrupar parámetros por grupo *@
+    @foreach (var grupo in _parametros.GroupBy(p => p.Grupo).OrderBy(g => g.Key))
+    {
+        <MudCard Class="mb-4">
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@ObtenerIconoGrupo(grupo.Key)" Color="Color.Primary" />
+                        <MudText Typo="Typo.h6">@grupo.Key</MudText>
+                    </MudStack>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="pt-0">
+                <MudGrid Spacing="3">
+                    @foreach (var param in grupo.OrderBy(p => p.Clave))
+                    {
+                        <MudItem xs="12" sm="6" md="4">
+                            <div>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@param.Descripcion</MudText>
+
+                                @* Renderizar el control según el tipo del parámetro *@
+                                @if (param.Tipo == TipoCampo.Booleano)
+                                {
+                                    <MudSwitch T="bool"
+                                               Value="@(param.Valor == "true")"
+                                               ValueChanged="@(v => param.Valor = v ? "true" : "false")"
+                                               Color="Color.Primary"
+                                               Label="@(param.Valor == "true" ? "Activo" : "Inactivo")" />
+                                }
+                                else if (param.Tipo == TipoCampo.Decimal || param.Tipo == TipoCampo.Entero)
+                                {
+                                    <MudTextField @bind-Value="param.Valor"
+                                                  Label="@param.Clave.Split('.').Last()"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  InputType="InputType.Number"
+                                                  FullWidth="@true"
+                                                  Adornment="@(param.EsSecreto ? Adornment.End : Adornment.None)"
+                                                  AdornmentIcon="@(param.EsSecreto ? Icons.Material.Filled.Lock : "")" />
+                                }
+                                else if (param.Tipo == TipoCampo.Hora)
+                                {
+                                    <MudTextField @bind-Value="param.Valor"
+                                                  Label="@param.Clave.Split('.').Last()"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Placeholder="HH:mm"
+                                                  Mask="@(new PatternMask("00:00"))"
+                                                  FullWidth="@true" />
+                                }
+                                else
+                                {
+                                    @* String o tipo no reconocido *@
+                                    <MudTextField @bind-Value="param.Valor"
+                                                  Label="@param.Clave.Split('.').Last()"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  InputType="@(param.EsSecreto ? InputType.Password : InputType.Text)"
+                                                  Adornment="@(param.EsSecreto ? Adornment.End : Adornment.None)"
+                                                  AdornmentIcon="@(param.EsSecreto ? Icons.Material.Filled.Lock : "")"
+                                                  FullWidth="@true" />
+                                }
+                            </div>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudCardContent>
+            <MudCardActions>
+                <MudSpacer />
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Save"
+                           OnClick="@(() => GuardarGrupo(grupo.Key))"
+                           Disabled="_guardando">
+                    Guardar @grupo.Key
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    }
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando = false;
+
+    /* ─── Datos *─── */
+    private List<ParametroEditable> _parametros = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarParametros();
+    }
+
+    /// <summary>Carga todos los parámetros de configuración desde la base de datos.</summary>
+    private async Task CargarParametros()
+    {
+        _cargando = true;
+        try
+        {
+            // Los grupos "Email" y "Notificaciones" se gestionan en /admin/notificaciones
+            _parametros = await Db.Configuraciones
+                .Where(c => c.Grupo != "Email" && c.Grupo != "Notificaciones")
+                .OrderBy(c => c.Grupo)
+                .ThenBy(c => c.Clave)
+                .Select(c => new ParametroEditable
+                {
+                    Id            = c.Id,
+                    Clave         = c.Clave,
+                    Valor         = c.Valor,
+                    ValorOriginal = c.Valor,  // snapshot para detectar cambios al guardar
+                    Descripcion   = c.Descripcion,
+                    Tipo          = c.Tipo,
+                    Grupo         = c.Grupo,
+                    EsSecreto     = c.EsSecreto
+                })
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar parámetros: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>
+    /// Guarda todos los parámetros del grupo especificado.
+    /// Usa ConfiguracionService para invalidar el caché después de guardar.
+    /// </summary>
+    private async Task GuardarGrupo(string grupo)
+    {
+        _guardando = true;
+        try
+        {
+            var parametrosDelGrupo = _parametros.Where(p => p.Grupo == grupo).ToList();
+
+            // Detectar qué cambió para registrar en auditoría antes de persistir
+            var cambios = parametrosDelGrupo
+                .Where(p => p.Valor != p.ValorOriginal)
+                .Select(p => p.EsSecreto
+                    ? $"'{p.Clave.Split('.').Last()}': (valor actualizado)"
+                    : $"'{p.Clave.Split('.').Last()}': '{p.ValorOriginal}' → '{p.Valor}'")
+                .ToList();
+
+            foreach (var param in parametrosDelGrupo)
+            {
+                // Actualizar directamente en BD y usar el servicio para invalidar el caché
+                await ConfiguracionService.SetAsync(param.Clave, param.Valor ?? "");
+            }
+
+            // Registrar auditoría solo si hubo cambios reales
+            if (cambios.Count > 0)
+            {
+                var adminId = await CurrentUser.GetUsuarioIdAsync();
+                await Auditoria.RegistrarAsync(
+                    "Editar", "ConfiguracionSistema", null,
+                    $"Grupo '{grupo}': {string.Join("; ", cambios)}",
+                    adminId);
+
+                // Actualizar el snapshot de valores originales
+                foreach (var p in parametrosDelGrupo)
+                    p.ValorOriginal = p.Valor;
+            }
+
+            Snackbar.Add($"Configuración de '{grupo}' guardada correctamente.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>Retorna el ícono correspondiente al grupo de configuración.</summary>
+    private static string ObtenerIconoGrupo(string grupo) => grupo switch
+    {
+        "Horarios" => Icons.Material.Filled.Schedule,
+        "Facturación" => Icons.Material.Filled.Receipt,
+        "Guardería" => Icons.Material.Filled.Business,
+        "Grupos" => Icons.Material.Filled.Group,
+        "Notificaciones" => Icons.Material.Filled.Notifications,
+        _ => Icons.Material.Filled.Settings
+    };
+
+    private class ParametroEditable
+    {
+        public int Id { get; set; }
+        public string Clave { get; set; } = string.Empty;
+        public string? Valor { get; set; }
+        /// <summary>Copia del valor al cargar. Permite detectar cambios al guardar.</summary>
+        public string? ValorOriginal { get; set; }
+        public string Descripcion { get; set; } = string.Empty;
+        public TipoCampo Tipo { get; set; }
+        public string Grupo { get; set; } = string.Empty;
+        public bool EsSecreto { get; set; }
+    }
+}

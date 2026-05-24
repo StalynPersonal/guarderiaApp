@@ -1,0 +1,340 @@
+@page "/padre/checkin"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject IHorarioService HorarioService
+@inject ICurrentUserService CurrentUser
+@inject IConfiguracionService ConfiguracionService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Check-in / Check-out — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Check-in / Check-out</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Registre la entrada y salida de sus niños. La hora oficial se toma del servidor.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando información..." />
+}
+else
+{
+    @* Información del horario vigente *@
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" Icon="@Icons.Material.Filled.Schedule">
+        Horario de entrada: <strong>@_horaMinima — @_horaMaxima</strong>.
+        El check-in solo está disponible dentro de ese rango.
+    </MudAlert>
+
+    @* Tarjeta por cada niño *@
+    @if (_ninos.Count == 0)
+    {
+        <MudAlert Severity="Severity.Warning">
+            No tiene niños registrados con tanda activa este mes.
+        </MudAlert>
+    }
+    else
+    {
+        <MudGrid Spacing="3">
+            @foreach (var nino in _ninos)
+            {
+                <MudItem xs="12" md="6">
+                    <MudCard>
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudAvatar Color="Color.Primary">@nino.Nombre[0]</MudAvatar>
+                                    <div>
+                                        <MudText Typo="Typo.h6">@nino.NombreCompleto</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            Tanda: @nino.NombreTanda (@nino.HoraEntradaTanda – @nino.HoraSalidaTanda)
+                                        </MudText>
+                                    </div>
+                                </MudStack>
+                            </CardHeaderContent>
+                            <CardHeaderActions>
+                                <MudChip T="string" Color="@ObtenerColorEstado(nino)" Size="Size.Small">
+                                    @DescripcionEstado(nino)
+                                </MudChip>
+                            </CardHeaderActions>
+                        </MudCardHeader>
+
+                        <MudCardContent Class="pt-0">
+                            @* Información de la asistencia del día *@
+                            <MudList T="string" Dense="true">
+                                @if (nino.HoraEntrada.HasValue)
+                                {
+                                    <MudListItem Icon="@Icons.Material.Filled.Login" IconColor="Color.Success">
+                                        Entrada registrada: <strong>@nino.HoraEntrada.Value.ToString("HH:mm")</strong>
+                                        @if (nino.TuvaTardanza)
+                                        {
+                                            <MudChip T="string" Color="Color.Warning" Size="Size.Small" Class="ms-2">Tardanza</MudChip>
+                                        }
+                                    </MudListItem>
+                                }
+                                @if (nino.HoraSalida.HasValue)
+                                {
+                                    <MudListItem Icon="@Icons.Material.Filled.Logout" IconColor="Color.Error">
+                                        Salida registrada: <strong>@nino.HoraSalida.Value.ToString("HH:mm")</strong>
+                                    </MudListItem>
+                                }
+                                @if (nino.MinutosExtra > 0 && nino.HoraSalida.HasValue)
+                                {
+                                    <MudListItem Icon="@Icons.Material.Filled.Timer" IconColor="Color.Warning">
+                                        Horas extra: @nino.MinutosExtra minutos — <strong>$@nino.CostoExtra.ToString("N2")</strong>
+                                    </MudListItem>
+                                }
+                            </MudList>
+                        </MudCardContent>
+
+                        <MudCardActions>
+                            @* Check-in: solo si no ha entrado y está en el horario permitido *@
+                            @if (!nino.HoraEntrada.HasValue)
+                            {
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Success"
+                                           StartIcon="@Icons.Material.Filled.Login"
+                                           OnClick="@(() => HacerCheckIn(nino))"
+                                           Disabled="@(!_dentroDeHorarioEntrada || _procesando)"
+                                           FullWidth="true">
+                                    @if (!_dentroDeHorarioEntrada)
+                                    {
+                                        <span>Check-in no disponible aún</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Registrar entrada</span>
+                                    }
+                                </MudButton>
+                            }
+                            @* Check-out: solo si ya entró y no ha salido *@
+                            else if (!nino.HoraSalida.HasValue)
+                            {
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.Logout"
+                                           OnClick="@(() => HacerCheckOut(nino))"
+                                           Disabled="_procesando"
+                                           FullWidth="true">
+                                    Registrar salida
+                                </MudButton>
+                            }
+                            else
+                            {
+                                @* Ya completó el ciclo del día *@
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Default"
+                                           Disabled="true"
+                                           FullWidth="true">
+                                    Asistencia completada hoy
+                                </MudButton>
+                            }
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+
+    @* Hora actual del navegador (solo referencia visual; la oficial es del servidor) *@
+    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-4">
+        Hora local: @_horaLocal — La hora oficial del registro es la del servidor.
+    </MudText>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _procesando = false;
+    private bool _dentroDeHorarioEntrada = false;
+    private string _horaMinima = "--:--";
+    private string _horaMaxima = "--:--";
+    private string _horaLocal = "--:--";
+
+    /* ─── Datos *─── */
+    private List<NinoCheckInDto> _ninos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+        // Obtener hora local del navegador solo para referencia visual
+        _horaLocal = await JS.InvokeAsync<string>("guarderiaApp.obtenerHoraLocal");
+    }
+
+    /// <summary>
+    /// Carga la configuración de horarios y el estado de asistencia de hoy para cada niño.
+    /// </summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        var ahora = TimeOnly.FromDateTime(DateTime.Now);
+
+        try
+        {
+            // Leer ventana de check-in desde configuración en BD
+            var horaMin = await ConfiguracionService.GetHoraAsync("CheckIn.HoraMinima", new TimeOnly(6, 30));
+            var horaMax = await ConfiguracionService.GetHoraAsync("CheckIn.HoraMaxima", new TimeOnly(9, 0));
+
+            _horaMinima = horaMin.ToString("HH:mm");
+            _horaMaxima = horaMax.ToString("HH:mm");
+            _dentroDeHorarioEntrada = ahora >= horaMin && ahora <= horaMax;
+
+            var padreId = await CurrentUser.GetPadreIdAsync();
+            if (padreId == 0) return;
+            var padre = await Db.Padres.FindAsync(padreId);
+            if (padre is null) return;
+
+            var ninos = await Db.Ninos
+                .Where(n => n.PadreId == padre.Id && n.Activo)
+                .ToListAsync();
+
+            foreach (var nino in ninos)
+            {
+                // Inscripción activa del mes actual (determina la tanda)
+                var inscripcion = await Db.Inscripciones
+                    .Include(i => i.Tanda)
+                    .FirstOrDefaultAsync(i => i.NinoId == nino.Id
+                                           && i.Mes == hoy.Month
+                                           && i.Anio == hoy.Year
+                                           && i.Activo);
+
+                if (inscripcion is null) continue; // Omitir niños sin tanda activa
+
+                // Asistencia de hoy con hora extra (relación 1:1)
+                var asistencia = await Db.Asistencias
+                    .Include(a => a.HoraExtra)
+                    .FirstOrDefaultAsync(a => a.NinoId == nino.Id && a.Fecha == hoy);
+
+                // Calcular horas extra si ya hizo check-out
+                var minutosExtra = asistencia?.HoraExtra?.MinutosExtra ?? 0;
+                var costoExtra = asistencia?.HoraExtra?.CostoCalculado ?? 0;
+
+                _ninos.Add(new NinoCheckInDto
+                {
+                    NinoId = nino.Id,
+                    AsistenciaId = asistencia?.Id,
+                    TandaId = inscripcion.TandaId,
+                    Nombre = nino.Nombre,
+                    NombreCompleto = nino.Nombre + " " + nino.Apellido,
+                    NombreTanda = inscripcion.Tanda.Nombre,
+                    HoraEntradaTanda = inscripcion.Tanda.HoraEntrada.ToString("HH:mm"),
+                    HoraSalidaTanda = inscripcion.Tanda.HoraSalida.ToString("HH:mm"),
+                    HoraEntrada = asistencia?.HoraEntrada,
+                    HoraSalida = asistencia?.HoraSalida,
+                    TuvaTardanza = asistencia?.Estado == EstadoAsistencia.TardanzaEntrada,
+                    MinutosExtra = minutosExtra,
+                    CostoExtra = costoExtra
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Registra la entrada del niño llamando al servicio de horarios.</summary>
+    private async Task HacerCheckIn(NinoCheckInDto nino)
+    {
+        _procesando = true;
+        try
+        {
+            var asistencia = await HorarioService.CheckInAsync(nino.NinoId, await CurrentUser.GetPadreIdAsync());
+
+            nino.AsistenciaId = asistencia.Id;
+            nino.HoraEntrada = asistencia.HoraEntrada;
+            nino.TuvaTardanza = asistencia.Estado == EstadoAsistencia.TardanzaEntrada;
+
+            Snackbar.Add($"Entrada de {nino.Nombre} registrada a las {asistencia.HoraEntrada?.ToString("HH:mm")}.", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Errores de negocio (fuera de horario, ya registrado, etc.)
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al registrar entrada: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Registra la salida del niño y muestra el costo de horas extra si aplica.</summary>
+    private async Task HacerCheckOut(NinoCheckInDto nino)
+    {
+        if (!nino.AsistenciaId.HasValue) return;
+
+        _procesando = true;
+        try
+        {
+            var resultado = await HorarioService.CheckOutAsync(nino.NinoId, await CurrentUser.GetPadreIdAsync());
+
+            nino.HoraSalida = resultado.asistencia.HoraSalida;
+            nino.MinutosExtra = resultado.horaExtra?.MinutosExtra ?? 0;
+            nino.CostoExtra = resultado.horaExtra?.CostoCalculado ?? 0;
+
+            if (nino.MinutosExtra > 0)
+            {
+                Snackbar.Add(
+                    $"Salida de {nino.Nombre} registrada. Horas extra: {nino.MinutosExtra} min — ${nino.CostoExtra:N2}",
+                    Severity.Warning,
+                    c => c.VisibleStateDuration = 8000);
+            }
+            else
+            {
+                Snackbar.Add($"Salida de {nino.Nombre} registrada correctamente.", Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al registrar salida: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Obtiene el color del chip de estado de la tarjeta del niño.</summary>
+    private static Color ObtenerColorEstado(NinoCheckInDto nino)
+    {
+        if (nino.HoraSalida.HasValue) return Color.Default;
+        if (nino.HoraEntrada.HasValue) return Color.Success;
+        return Color.Warning;
+    }
+
+    /// <summary>Texto del chip de estado.</summary>
+    private static string DescripcionEstado(NinoCheckInDto nino)
+    {
+        if (nino.HoraSalida.HasValue) return "Salida registrada";
+        if (nino.HoraEntrada.HasValue) return "En la guardería";
+        return "Sin entrada hoy";
+    }
+
+    /* ─── DTO del componente ─── */
+
+    private class NinoCheckInDto
+    {
+        public int NinoId { get; set; }
+        public int? AsistenciaId { get; set; }
+        public int TandaId { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public string HoraEntradaTanda { get; set; } = string.Empty;
+        public string HoraSalidaTanda { get; set; } = string.Empty;
+        public TimeOnly? HoraEntrada { get; set; }
+        public TimeOnly? HoraSalida { get; set; }
+        public bool TuvaTardanza { get; set; }
+        public int MinutosExtra { get; set; }
+        public decimal CostoExtra { get; set; }
+    }
+}

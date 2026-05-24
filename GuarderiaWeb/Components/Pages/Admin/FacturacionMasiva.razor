@@ -1,0 +1,339 @@
+@page "/admin/facturacion"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject IFacturacionService FacturacionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Facturación Masiva — Administrador</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Facturación masiva</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Genera facturas para todos los niños activos con tanda asignada en el mes seleccionado.
+    Las facturas ya existentes para ese mes no se duplican.
+</MudText>
+
+@* Selector de mes y año *@
+<MudCard Class="mb-4" Style="max-width: 500px;">
+    <MudCardContent>
+        <MudGrid Spacing="3">
+            <MudItem xs="6">
+                <MudSelect @bind-Value="_mes"
+                           Label="Mes"
+                           Variant="Variant.Outlined"
+                           FullWidth="true">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        var mesLoop = m;
+                        <MudSelectItem Value="@mesLoop">@NombreMes(mesLoop)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_anio"
+                                 Label="Año"
+                                 Variant="Variant.Outlined"
+                                 Min="2024"
+                                 Max="2030"
+                                 FullWidth="true" />
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+    <MudCardActions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Preview"
+                   OnClick="PreviewFacturacion"
+                   Disabled="_cargando">
+            Vista previa
+        </MudButton>
+    </MudCardActions>
+</MudCard>
+
+@* Vista previa de los niños que recibirán factura *@
+@if (_preview is not null)
+{
+    <MudCard Class="mb-4">
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">
+                    Vista previa — @NombreMes(_mes) @_anio
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Se generarán <strong>@_preview.Count(x => !x.YaTieneFactura)</strong> facturas nuevas.
+                    @_preview.Count(x => x.YaTieneFactura) ya tienen factura este mes.
+                </MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent Class="pt-0">
+            <MudDataGrid T="NinoPreviewDto"
+                         Items="@_preview"
+                         Dense="true"
+                         Hover="true"
+                         Striped="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.NombreNino" Title="Niño" Sortable="true" />
+                    <PropertyColumn Property="x => x.NombrePadre" Title="Padre" Sortable="true" />
+                    <PropertyColumn Property="x => x.NombreTanda" Title="Tanda" Sortable="true" />
+                    <PropertyColumn Property="x => x.CostoBase" Title="Costo base" Format="N2" Sortable="true" />
+                    <PropertyColumn Property="x => x.HorasExtra" Title="Horas extra $" Format="N2" Sortable="true" />
+                    <PropertyColumn Property="x => x.TotalEstimado" Title="Total estimado" Format="N2" Sortable="true" />
+                    <TemplateColumn Title="Estado">
+                        <CellTemplate>
+                            <MudChip T="string"
+                                     Color="@(context.Item.YaTieneFactura ? Color.Default : Color.Success)"
+                                     Size="Size.Small">
+                                @(context.Item.YaTieneFactura ? "Ya facturado" : "Pendiente")
+                            </MudChip>
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="Advertencia">
+                        <CellTemplate>
+                            @if (!string.IsNullOrEmpty(context.Item.Advertencia))
+                            {
+                                <MudTooltip Text="@context.Item.Advertencia">
+                                    <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
+                                </MudTooltip>
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
+        </MudCardContent>
+        <MudCardActions>
+            <MudSpacer />
+            @* Solo habilitar si hay facturas por generar *@
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Success"
+                       StartIcon="@Icons.Material.Filled.Send"
+                       OnClick="GenerarFacturas"
+                       Disabled="_generando || !_preview.Any(x => !x.YaTieneFactura)">
+                @if (_generando)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                    <span>Generando @_progreso/@_totalAGenerar...</span>
+                }
+                else
+                {
+                    <span>Generar @_preview.Count(x => !x.YaTieneFactura) facturas</span>
+                }
+            </MudButton>
+        </MudCardActions>
+    </MudCard>
+}
+
+@* Resultados del proceso de generación *@
+@if (_resultados.Any())
+{
+    <MudCard>
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" />
+                    <MudText Typo="Typo.h6">Resultados de generación</MudText>
+                </MudStack>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent Class="pt-0">
+            <MudText Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Check" Color="Color.Success" Size="Size.Small" Class="me-1" />
+                Exitosas: <strong>@_resultados.Count(r => r.Exitosa)</strong> —
+                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Small" Class="me-1" />
+                Con error: <strong>@_resultados.Count(r => !r.Exitosa)</strong>
+            </MudText>
+            @foreach (var r in _resultados.Where(r => !r.Exitosa))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1">
+                    <strong>@r.NombreNino</strong>: @r.Error
+                </MudAlert>
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = false;
+    private bool _generando = false;
+    private int _progreso = 0;
+    private int _totalAGenerar = 0;
+
+    /* ─── Parámetros de facturación *─── */
+    private int _mes = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+
+    /* ─── Datos de previsualización y resultados *─── */
+    private List<NinoPreviewDto>? _preview;
+    private List<ResultadoGeneracionDto> _resultados = [];
+
+    /// <summary>
+    /// Precarga la lista de niños que recibirían factura, mostrando cuáles ya tienen
+    /// factura generada para el mes seleccionado y cuáles son nuevas.
+    /// </summary>
+    private async Task PreviewFacturacion()
+    {
+        _cargando = true;
+        _preview = null;
+        _resultados.Clear(); // limpiar resultados previos al pedir nuevo preview manual
+
+        try
+        {
+            // Cargar niños activos con inscripción activa en el mes seleccionado
+            var inscripciones = await Db.Inscripciones
+                .Include(i => i.Nino)
+                    .ThenInclude(n => n.Padre)
+                    .ThenInclude(p => p.Usuario)
+                .Include(i => i.Tanda)
+                .Where(i => i.Mes == _mes
+                         && i.Anio == _anio
+                         && i.Activo
+                         && i.Nino.Activo)
+                .ToListAsync();
+
+            // Obtener qué niños ya tienen factura en este mes
+            var facturaExistente = await Db.Facturas
+                .Where(f => f.Mes == _mes && f.Anio == _anio)
+                .Select(f => f.NinoId)
+                .ToHashSetAsync();
+
+            // Sumar horas extra acumuladas del mes por niño
+            var inicio = new DateOnly(_anio, _mes, 1);
+            var fin = inicio.AddMonths(1).AddDays(-1);
+
+            var horasExtraPorNino = await Db.HorasExtra
+                .Include(h => h.Asistencia)
+                .Where(h => h.Asistencia.Fecha >= inicio
+                         && h.Asistencia.Fecha <= fin
+                         && h.Aplicado)
+                .GroupBy(h => h.Asistencia.NinoId)
+                .Select(g => new { NinoId = g.Key, TotalExtra = g.Sum(h => h.CostoCalculado) })
+                .ToDictionaryAsync(x => x.NinoId, x => x.TotalExtra);
+
+            _preview = inscripciones.Select(i => new NinoPreviewDto
+            {
+                NinoId = i.NinoId,
+                NombreNino = i.Nino.Nombre + " " + i.Nino.Apellido,
+                NombrePadre = i.Nino.Padre.Usuario.Nombre + " " + i.Nino.Padre.Usuario.Apellido,
+                NombreTanda = i.Tanda.Nombre,
+                CostoBase = i.Tanda.CostoMensual,
+                HorasExtra = horasExtraPorNino.GetValueOrDefault(i.NinoId, 0),
+                TotalEstimado = i.Tanda.CostoMensual + horasExtraPorNino.GetValueOrDefault(i.NinoId, 0),
+                YaTieneFactura = facturaExistente.Contains(i.NinoId),
+                Advertencia = i.Nino.Padre.DatosFiscales == null
+                    ? "Padre sin datos fiscales"
+                    : null
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar vista previa: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>
+    /// Genera facturas para todos los niños pendientes del mes seleccionado.
+    /// Procesa una por una para manejar errores individuales sin cancelar el lote.
+    /// </summary>
+    private async Task GenerarFacturas()
+    {
+        if (_preview is null) return;
+
+        var pendientes = _preview.Where(x => !x.YaTieneFactura).ToList();
+        if (pendientes.Count == 0) return;
+
+        // Confirmar antes de generar
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, "¿Generar facturas?" },
+            { x => x.Mensaje, $"Se generarán {pendientes.Count} facturas para {NombreMes(_mes)} {_anio}. Esta acción enviará notificaciones a los padres." },
+            { x => x.TextoBoton, "Generar facturas" },
+            { x => x.ColorBoton, Color.Primary }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+        if (resultado is { Canceled: true }) return;
+
+        _generando = true;
+        _progreso = 0;
+        _totalAGenerar = pendientes.Count;
+        _resultados.Clear();
+
+        foreach (var nino in pendientes)
+        {
+            try
+            {
+                await FacturacionService.GenerarFacturaMensualAsync(nino.NinoId, _mes, _anio);
+                _resultados.Add(new ResultadoGeneracionDto
+                {
+                    NombreNino = nino.NombreNino,
+                    Exitosa = true
+                });
+            }
+            catch (Exception ex)
+            {
+                _resultados.Add(new ResultadoGeneracionDto
+                {
+                    NombreNino = nino.NombreNino,
+                    Exitosa = false,
+                    Error = ex.Message
+                });
+            }
+            finally
+            {
+                _progreso++;
+                StateHasChanged(); // Actualizar contador de progreso en tiempo real
+            }
+        }
+
+        _generando = false;
+        var exitosas = _resultados.Count(r => r.Exitosa);
+
+        // Guardar errores antes del refresh (PreviewFacturacion limpia _resultados)
+        var errores = _resultados.Where(r => !r.Exitosa).ToList();
+
+        // Refrescar la preview antes de mostrar snackbar para no perder el estado
+        await PreviewFacturacion();
+
+        // Restaurar los errores para que el usuario pueda verlos
+        _resultados.AddRange(errores);
+
+        Snackbar.Add($"Proceso completado: {exitosas}/{_totalAGenerar} facturas generadas.",
+                     exitosas == _totalAGenerar ? Severity.Success : Severity.Warning);
+    }
+
+    /// <summary>Retorna el nombre del mes en español.</summary>
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => mes.ToString()
+    };
+
+    /* ─── DTOs del componente ─── */
+
+    private class NinoPreviewDto
+    {
+        public int NinoId { get; set; }
+        public string NombreNino { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public decimal CostoBase { get; set; }
+        public decimal HorasExtra { get; set; }
+        public decimal TotalEstimado { get; set; }
+        public bool YaTieneFactura { get; set; }
+        public string? Advertencia { get; set; }
+    }
+
+    private class ResultadoGeneracionDto
+    {
+        public string NombreNino { get; set; } = string.Empty;
+        public bool Exitosa { get; set; }
+        public string? Error { get; set; }
+    }
+}

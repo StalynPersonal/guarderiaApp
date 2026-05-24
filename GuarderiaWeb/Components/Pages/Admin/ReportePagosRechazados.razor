@@ -1,0 +1,194 @@
+@page "/admin/pagos-rechazados"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Pagos Rechazados — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Historial de pagos rechazados</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="4">
+                <MudDatePicker @bind-Date="_desde" Label="Desde" Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" DateFormat="dd/MM/yyyy" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudDatePicker @bind-Date="_hasta" Label="Hasta" Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" DateFormat="dd/MM/yyyy" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando rechazos..." />
+}
+else if (_generado)
+{
+    @* ── KPI ────────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="4">
+            <MudCard Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pagos rechazados</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">@_filas.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="4">
+            <MudCard Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Padres distintos afectados</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">
+                        @_filas.Select(f => f.NombrePadre).Distinct().Count()
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudCard Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Monto rechazado total</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@_filas.Sum(f => f.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_filas.Count > 0)
+    {
+        <MudDataGrid T="PagoRechazadoDto" Items="_filas" Dense="true" Hover="true"
+                     Striped="true" Elevation="2" Filterable="true">
+            <Columns>
+                <PropertyColumn Property="x => x.NumeroPago" Title="# Pago" />
+                <PropertyColumn Property="x => x.NumeroFactura" Title="Factura" />
+                <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+                <PropertyColumn Property="x => x.Telefono" Title="Teléfono" />
+                <TemplateColumn Title="Monto">
+                    <CellTemplate>
+                        <MudText>$@context.Item.Monto.ToString("N2")</MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.Metodo" Title="Método" />
+                <PropertyColumn Property="x => x.FechaRechazo" Title="Rechazado" Format="dd/MM/yyyy" />
+                <TemplateColumn Title="Motivo del rechazo">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2" Color="Color.Error">@context.Item.Motivo</MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+            <ToolBarContent>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel" Class="mt-0">
+                    Exportar Excel
+                </MudButton>
+            </ToolBarContent>
+            <PagerContent>
+                <MudDataGridPager T="PagoRechazadoDto" PageSizeOptions="[25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Success" Icon="@Icons.Material.Filled.CheckCircle">
+            No hay pagos rechazados en el rango seleccionado.
+        </MudAlert>
+    }
+}
+
+@code {
+    private DateTime? _desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _hasta = DateTime.Today;
+    private bool _cargando;
+    private bool _generado;
+    private List<PagoRechazadoDto> _filas = [];
+
+    protected override async Task OnInitializedAsync() => await Generar();
+
+    /// <summary>Carga los pagos rechazados en el rango de fechas seleccionado.</summary>
+    private async Task Generar()
+    {
+        if (!_desde.HasValue || !_hasta.HasValue) return;
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            _filas = await (
+                from p in Db.Pagos
+                join f in Db.Facturas on p.FacturaId equals f.Id
+                join padre in Db.Padres on f.PadreId equals padre.Id
+                join u in Db.Usuarios on padre.UsuarioId equals u.Id
+                where p.Rechazado
+                   && p.FechaValidacion >= _desde.Value
+                   && p.FechaValidacion <= _hasta.Value.AddDays(1)
+                orderby p.FechaValidacion descending
+                select new PagoRechazadoDto
+                {
+                    NumeroPago    = p.NumeroPago,
+                    NumeroFactura = f.NumeroFactura,
+                    NombrePadre   = u.Nombre + " " + u.Apellido,
+                    Telefono      = padre.Telefono,
+                    Monto         = p.Monto,
+                    Metodo        = p.MetodoPago,
+                    FechaRechazo  = p.FechaValidacion,
+                    Motivo        = p.MotivoRechazo ?? "—"
+                }
+            ).ToListAsync();
+
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add("Pagos Rechazados");
+            string[] h = ["# Pago", "Factura", "Padre", "Teléfono", "Monto", "Método", "Fecha Rechazo", "Motivo"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#dc3545"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _filas) { ws.Cell(r,1).Value=f.NumeroPago; ws.Cell(r,2).Value=f.NumeroFactura; ws.Cell(r,3).Value=f.NombrePadre; ws.Cell(r,4).Value=f.Telefono; ws.Cell(r,5).Value=(double)f.Monto; ws.Cell(r,5).Style.NumberFormat.Format="#,##0.00"; ws.Cell(r,6).Value=f.Metodo; ws.Cell(r,7).Value=f.FechaRechazo?.ToString("dd/MM/yyyy") ?? ""; ws.Cell(r,8).Value=f.Motivo; r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), "pagos_rechazados.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private class PagoRechazadoDto
+    {
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string Telefono { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string Metodo { get; set; } = string.Empty;
+        public DateTime? FechaRechazo { get; set; }
+        public string Motivo { get; set; } = string.Empty;
+    }
+}

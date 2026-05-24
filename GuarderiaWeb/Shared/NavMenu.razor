@@ -1,0 +1,101 @@
+@* Menú de navegación lateral — muestra opciones según el rol y estado de verificación *@
+@using GuarderiaWeb.Models.Enums
+@inject ICurrentUserService CurrentUser
+
+<MudNavMenu>
+
+    @* ── Menú del Administrador ───────────────────────────────────────────── *@
+    <AuthorizeView Roles="Administrador">
+        <Authorized>
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Principal</MudText>
+            <MudNavLink Href="/admin" Icon="@Icons.Material.Filled.Dashboard" Match="NavLinkMatch.All">
+                Dashboard
+            </MudNavLink>
+
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Gestión</MudText>
+            <MudNavLink Href="/admin/ninos" Icon="@Icons.Material.Filled.ChildCare">Niños</MudNavLink>
+            <MudNavLink Href="/admin/padres" Icon="@Icons.Material.Filled.FamilyRestroom">Padres</MudNavLink>
+            <MudNavLink Href="/admin/educadoras" Icon="@Icons.Material.Filled.School">Educadoras</MudNavLink>
+            <MudNavLink Href="/admin/grupos" Icon="@Icons.Material.Filled.Groups">Grupos</MudNavLink>
+
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Facturación</MudText>
+            <MudNavLink Href="/admin/facturas" Icon="@Icons.Material.Filled.ReceiptLong">Facturas</MudNavLink>
+            <MudNavLink Href="/admin/facturacion" Icon="@Icons.Material.Filled.Receipt">Facturación masiva</MudNavLink>
+            <MudNavLink Href="/admin/pagos" Icon="@Icons.Material.Filled.Payments">Validar pagos</MudNavLink>
+            <MudNavLink Href="/admin/comprobantes" Icon="@Icons.Material.Filled.Article">Tipos NCF</MudNavLink>
+
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Reportes — Asistencia</MudText>
+            <MudNavLink Href="/admin/asistencia" Icon="@Icons.Material.Filled.CalendarMonth">Asistencia diaria</MudNavLink>
+            <MudNavLink Href="/admin/asistencia-nino" Icon="@Icons.Material.Filled.DateRange">Asistencia por niño</MudNavLink>
+            <MudNavLink Href="/admin/ninos-activos" Icon="@Icons.Material.Filled.ChildCare">Niños activos</MudNavLink>
+            <MudNavLink Href="/admin/horas-extra" Icon="@Icons.Material.Filled.MoreTime">Horas extra</MudNavLink>
+
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Reportes — Finanzas</MudText>
+            <MudNavLink Href="/admin/ingresos" Icon="@Icons.Material.Filled.BarChart">Ingresos</MudNavLink>
+            <MudNavLink Href="/admin/morosos" Icon="@Icons.Material.Filled.Warning">Morosos</MudNavLink>
+            <MudNavLink Href="/admin/pagos-recibidos" Icon="@Icons.Material.Filled.CheckCircle">Pagos recibidos</MudNavLink>
+            <MudNavLink Href="/admin/pagos-rechazados" Icon="@Icons.Material.Filled.Cancel">Pagos rechazados</MudNavLink>
+            <MudNavLink Href="/admin/pagos-metodo" Icon="@Icons.Material.Filled.AccountBalance">Pagos por método</MudNavLink>
+            <MudNavLink Href="/admin/notas-credito" Icon="@Icons.Material.Filled.CreditScore">Notas de crédito</MudNavLink>
+
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Configuración</MudText>
+            <MudNavLink Href="/admin/tarifas" Icon="@Icons.Material.Filled.AttachMoney">Tarifas y tandas</MudNavLink>
+            <MudNavLink Href="/admin/configuracion" Icon="@Icons.Material.Filled.Settings">Parámetros</MudNavLink>
+            <MudNavLink Href="/admin/notificaciones" Icon="@Icons.Material.Filled.NotificationsActive">Notificaciones</MudNavLink>
+            <MudNavLink Href="/admin/alimentos" Icon="@Icons.Material.Filled.Restaurant">Catálogo alimentos</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    @* ── Menú del Padre ───────────────────────────────────────────────────── *@
+    <AuthorizeView Roles="Padre">
+        <Authorized>
+            @* Inicio siempre visible *@
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Principal</MudText>
+            <MudNavLink Href="/padre" Icon="@Icons.Material.Filled.Home" Match="NavLinkMatch.All">
+                Inicio
+            </MudNavLink>
+
+            @* Resto del menú solo si el admin verificó la cuenta *@
+            @if (_padreVerificado)
+            {
+                <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Mis hijos</MudText>
+                <MudNavLink Href="/padre/mis-ninos" Icon="@Icons.Material.Filled.ChildCare">Mis niños</MudNavLink>
+                <MudNavLink Href="/padre/checkin" Icon="@Icons.Material.Filled.AccessTime">Check-in / Check-out</MudNavLink>
+
+                <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Pagos</MudText>
+                <MudNavLink Href="/padre/facturas" Icon="@Icons.Material.Filled.Receipt">Mis facturas</MudNavLink>
+
+                <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Reportes</MudText>
+                <MudNavLink Href="/padre/asistencia" Icon="@Icons.Material.Filled.CalendarMonth">Asistencia mensual</MudNavLink>
+                <MudNavLink Href="/padre/historial-pagos" Icon="@Icons.Material.Filled.History">Mis pagos</MudNavLink>
+
+                <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Mi cuenta</MudText>
+                <MudNavLink Href="/padre/datos-fiscales" Icon="@Icons.Material.Filled.BusinessCenter">Datos fiscales</MudNavLink>
+                <MudNavLink Href="/padre/registro-nino" Icon="@Icons.Material.Filled.PersonAdd">Registrar niño</MudNavLink>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+    @* ── Menú de la Educadora ─────────────────────────────────────────────── *@
+    <AuthorizeView Roles="Educadora">
+        <Authorized>
+            <MudText Typo="Typo.overline" Class="px-4 pt-3 pb-1 nav-section-header">Principal</MudText>
+            <MudNavLink Href="/educadora" Icon="@Icons.Material.Filled.Home" Match="NavLinkMatch.All">
+                Mi grupo
+            </MudNavLink>
+            <MudNavLink Href="/educadora/asistencia" Icon="@Icons.Material.Filled.HowToReg">Tomar asistencia</MudNavLink>
+            <MudNavLink Href="/educadora/actividad" Icon="@Icons.Material.Filled.Add">Registrar actividad</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+
+</MudNavMenu>
+
+@code {
+    private bool _padreVerificado;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var estado = await CurrentUser.GetEstadoVerificacionAsync();
+        _padreVerificado = estado == EstadoVerificacionPadre.Verificado;
+    }
+}

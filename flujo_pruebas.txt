@@ -1,0 +1,664 @@
+========================================================
+  FLUJO COMPLETO — CRECERÉ
+  Sistema de Gestión de Guardería
+  Actualizado: 2026-05-24
+========================================================
+
+Este documento es el flujo operativo completo del sistema, desde
+la instalación hasta el ciclo mensual de facturación. Cada paso
+depende del anterior. Seguir en orden estricto.
+
+========================================================
+PASO 1 — PREPARAR LA BASE DE DATOS
+========================================================
+
+  [ ] Abrir pgAdmin (o cualquier cliente PostgreSQL)
+  [ ] Crear una base de datos vacía llamada: db_crecere
+  [ ] Ejecutar el archivo: guarderia_setup.sql
+        (crea todas las tablas, índices y datos iniciales)
+  [ ] Verificar que terminó sin errores
+  [ ] Actualizar la cadena de conexión en appsettings.Development.json:
+        "Default": "Host=localhost;Port=5432;Database=db_crecere;
+                    Username=postgres;Password=TU_PASSWORD"
+  [ ] Iniciar la aplicación con: dotnet run
+  [ ] Abrir el navegador en: https://localhost:{puerto}
+
+  NOTA: No se requieren comandos de migraciones EF Core.
+  El SQL ya hace todo.
+
+========================================================
+PASO 2 — PRIMER LOGIN COMO ADMINISTRADOR
+========================================================
+
+  Credenciales iniciales del administrador:
+    Email:    admin@guarderia.com
+    Password: Admin@2025!
+
+  [ ] Ir a /login
+  [ ] Ingresar email y contraseña
+  [ ] Verificar que redirige a /admin/dashboard
+  [ ] Verificar que el menú lateral muestra todas las secciones de admin
+
+  IMPORTANTE: Cambiar la contraseña por defecto antes de
+  entregar el sistema al cliente.
+
+========================================================
+PASO 3 — CONFIGURAR LOS DATOS DE LA GUARDERÍA
+========================================================
+
+  [ ] Ir a /admin/configuracion
+  [ ] En el grupo "Guardería", llenar:
+        Guarderia.Nombre     — nombre oficial (aparece en facturas)
+        Guarderia.RNC        — RNC fiscal de la guardería
+        Guarderia.Direccion  — dirección fiscal
+        Guarderia.Telefono   — teléfono de contacto
+  [ ] En el grupo "Facturación", llenar datos bancarios:
+        Factura.DatoBancario.Banco    — nombre del banco
+        Factura.DatoBancario.Cuenta   — número de cuenta
+        Factura.DatoBancario.Titular  — nombre del titular
+  [ ] Hacer clic en "Guardar cambios"
+  [ ] Recargar la página y verificar que los datos persisten
+
+  NOTA: Si estos datos están vacíos, las facturas impresas
+  saldrán sin información de la guardería.
+
+========================================================
+PASO 4 — CONFIGURAR EL CORREO ELECTRÓNICO (SMTP)
+========================================================
+
+  [ ] Ir a /admin/configuracion-notificaciones
+  [ ] Hacer clic en la pestaña "Configuración Email"
+  [ ] Llenar los datos SMTP de su proveedor de correo:
+
+      Gmail (ejemplo):
+        Servidor SMTP:  smtp.gmail.com
+        Puerto:         587
+        Usuario:        tucuenta@gmail.com
+        Contraseña:     (contraseña de aplicación, no la del Gmail)
+        SSL/TLS:        Activado
+        Nombre remit.:  Creceré Guardería
+
+      NOTA Gmail: debe generar una "Contraseña de aplicación" en
+      https://myaccount.google.com/apppasswords
+      (requiere verificación en 2 pasos activada)
+
+  [ ] Ingresar un correo de prueba en el campo "Correo de prueba"
+  [ ] Hacer clic en "Enviar correo de prueba"
+  [ ] Verificar que llega el correo de prueba a esa bandeja
+  [ ] Si no llega: verificar datos SMTP o revisar la carpeta spam
+  [ ] Hacer clic en "Guardar configuración"
+
+  IMPORTANTE: Sin esto, los correos de verificación de cuenta
+  NO se envían. El dashboard admin mostrará una alerta naranja
+  mientras el SMTP no esté configurado.
+
+========================================================
+PASO 5 — CONFIGURAR WHATSAPP (OPCIONAL)
+========================================================
+
+  [ ] Ir a /admin/configuracion-notificaciones
+  [ ] Hacer clic en la pestaña "Configuración WhatsApp"
+
+  Requisitos previos (Meta for Developers):
+    1. Crear app en https://developers.facebook.com (tipo: Business)
+    2. Agregar producto "WhatsApp" a la app
+    3. En WhatsApp → Configuración de la API: copiar:
+         - Phone Number ID
+         - Access Token
+
+  [ ] Pegar el Phone Number ID en el campo correspondiente
+  [ ] Pegar el Access Token (el campo oculta el valor por seguridad)
+  [ ] Ingresar un teléfono de prueba en formato: 18091234567
+        (con código de país, sin +, sin espacios, sin guiones)
+  [ ] Hacer clic en "Enviar prueba (hello world)"
+  [ ] Verificar que llega el mensaje de prueba al WhatsApp
+
+  NOTA: Meta requiere que los números de prueba estén en la
+  lista de números permitidos del sandbox hasta que la cuenta
+  sea aprobada para producción. Agregar en:
+  Meta for Developers → WhatsApp → API Setup → Test numbers
+
+  [ ] Hacer clic en "Guardar configuración"
+
+  Si no se va a usar WhatsApp: omitir este paso. Los demás
+  canales (email, dashboard) funcionan de forma independiente.
+
+========================================================
+PASO 6 — CONFIGURAR CANALES DE NOTIFICACIÓN POR EVENTO
+========================================================
+
+  [ ] Ir a /admin/configuracion-notificaciones
+  [ ] Hacer clic en la pestaña "Canales por evento"
+  [ ] Para cada evento revisar qué canales están activos
+        (Dashboard / Email / WhatsApp)
+  [ ] Activar o desactivar según preferencia de la guardería
+
+  Configuración recomendada:
+    Factura generada       → Dashboard ✓  Email ✓  WhatsApp ✓
+    Pago validado          → Dashboard ✓  Email ✓  WhatsApp ✓
+    Pago rechazado         → Dashboard ✓  Email ✓  WhatsApp ✓
+    Verificación pendiente → Dashboard ✓  Email ✓
+    Niño no recogido       → Dashboard ✓  Email ✓  WhatsApp ✓
+    Recordatorio salida    → Dashboard ✓             WhatsApp ✓
+
+  [ ] Hacer clic en la pestaña "Plantillas"
+  [ ] Revisar el asunto y cuerpo de cada plantilla de email
+  [ ] Personalizar los textos si se desea
+  [ ] Para WhatsApp: si se tienen templates aprobados en Meta,
+        llenar el campo "Nombre del template Meta" en cada evento
+        (ej: "factura_generada"). Si se deja vacío, se envía
+        texto libre (solo funciona si el padre escribió primero
+        en las últimas 24 horas)
+  [ ] Guardar cambios
+
+========================================================
+PASO 7 — VERIFICAR TIPOS DE COMPROBANTE FISCAL (NCF)
+========================================================
+
+  [ ] Ir a /admin/comprobantes
+  [ ] Verificar que existen los siguientes tipos e-CF DGII:
+        E31 — Factura de Crédito Fiscal
+        E32 — Factura de Consumidor Final
+        E45 — Factura Gubernamental
+        E46 — Factura Especial
+        E34 — Nota de Crédito
+  [ ] Verificar que el secuencial inicial de cada uno es 0
+  [ ] El sistema generará números con formato: E32XXXXXXXXX
+        (ej. E3200000001 para la primera factura de consumidor final)
+
+  NOTA: Los secuenciales nunca se reusan, ni al anular facturas.
+
+========================================================
+PASO 8 — CONFIGURAR TARIFAS (TANDAS)
+========================================================
+
+  [ ] Ir a /admin/tarifas
+  [ ] Verificar que existen las 3 tandas con los precios correctos:
+        Base     — 7:00am a 1:00pm  (precio por defecto: $200)
+        Extendida— 7:00am a 4:00pm  (precio por defecto: $280)
+        Completa — 7:00am a 6:00pm  (precio por defecto: $350)
+  [ ] Editar los precios y horarios según las tarifas reales de la guardería
+  [ ] Guardar cambios
+
+========================================================
+PASO 9 — CREAR GRUPOS Y CONFIGURAR RANGOS DE EDAD
+========================================================
+
+  [ ] Ir a /admin/grupos
+  [ ] Verificar que existen los dos grupos:
+        Gateadores  — 14 a 18 meses
+        Caminantes  — 19 a 24 meses
+  [ ] Si los rangos de edad son diferentes, editarlos aquí o en
+        /admin/configuracion (parámetros Grupo.Gateadores.EdadMin, etc.)
+  [ ] Guardar cambios
+  [ ] Verificar en Auditoria que quedó registrado el cambio
+
+  NOTA: Los rangos configurados aquí son los mismos que valida
+  el formulario de registro de niños. Si un niño no entra en
+  ningún rango, el sistema lo indicará al registrar.
+
+========================================================
+PASO 10 — CREAR LA EDUCADORA
+========================================================
+
+  [ ] Ir a /admin/educadoras
+  [ ] Hacer clic en "+ Nueva educadora"
+  [ ] Llenar: nombre, apellido, email y contraseña temporal
+  [ ] Guardar — verificar snackbar de éxito
+
+  [ ] Ir a /admin/grupos
+  [ ] Editar el grupo correspondiente
+  [ ] Asignar la educadora recién creada al grupo
+  [ ] Guardar
+
+  NOTA: La asignación de educadora a grupo se hace desde
+  /admin/grupos, no desde /admin/educadoras.
+
+========================================================
+PASO 11 — VERIFICAR ACCESO DE EDUCADORA
+========================================================
+
+  [ ] Cerrar sesión (botón "Cerrar sesión" en el menú)
+  [ ] Hacer login con las credenciales de la educadora
+  [ ] Verificar que redirige al dashboard de educadora (/educadora)
+  [ ] Verificar que el menú solo muestra secciones de educadora
+  [ ] Intentar navegar a /admin/ninos → debe redirigir a /login
+        (acceso denegado por rol)
+  [ ] Cerrar sesión de educadora
+
+========================================================
+PASO 12 — REGISTRAR UN PADRE
+========================================================
+
+  [ ] Ir a /registro (sin sesión activa)
+  [ ] Llenar todos los campos:
+        Nombre, Apellido
+        Teléfono (incluir código de país: +18091234567)
+        Dirección
+        Correo electrónico
+        Contraseña (mínimo 8 caracteres)
+        Confirmar contraseña
+  [ ] Hacer clic en "Crear cuenta"
+
+  Si el SMTP está configurado (Paso 4 completado):
+    [ ] Aparece snackbar verde: "Cuenta creada. Verifique su correo..."
+    [ ] El padre recibe un correo con el enlace de verificación
+
+  Si el SMTP NO está configurado:
+    [ ] Aparece snackbar amarillo con advertencia
+    [ ] El admin deberá verificar la cuenta manualmente (ver Paso 14)
+
+========================================================
+PASO 13 — VERIFICAR EL CORREO DEL PADRE (Si SMTP activo)
+========================================================
+
+  [ ] Abrir la bandeja del correo que se usó para registrarse
+  [ ] Buscar el correo "Verifique su correo — Creceré"
+        (revisar también la carpeta spam)
+  [ ] Hacer clic en el enlace de verificación del correo
+  [ ] Verificar que el navegador abre la app y muestra:
+        "Correo verificado correctamente" en el login
+  [ ] Hacer login con el padre recién registrado
+  [ ] Verificar que el dashboard muestra banner azul:
+        "Cuenta en revisión. Un administrador aprobará tu cuenta."
+
+  Si el correo NO llegó:
+    [ ] Verificar configuración SMTP en /admin/configuracion-notificaciones
+    [ ] El admin puede verificar el email manualmente (ver Paso 14)
+
+========================================================
+PASO 14 — ADMINISTRADOR APRUEBA AL PADRE
+========================================================
+
+  [ ] Login como ADMIN
+  [ ] Verificar que en /admin/dashboard aparece el padre
+        en la sección "Padres pendientes de verificación"
+  [ ] Ir a /admin/padres
+  [ ] Localizar al padre nuevo en la tabla
+
+  Si el padre NO verificó el correo aún:
+    [ ] El chip muestra "Pendiente" (gris/amarillo)
+    [ ] Hacer clic en el ícono de verificar (✓) para verificar
+        el email manualmente y aprobar al mismo tiempo
+
+  Si el padre SÍ verificó el correo:
+    [ ] El chip muestra "Email verificado" (azul)
+    [ ] Hacer clic en el ícono de verificar (✓) para aprobar
+
+  [ ] Verificar que el chip cambia a "Verificado" (verde)
+  [ ] El padre ahora tiene acceso completo al sistema
+
+========================================================
+PASO 15 — PADRE COMPLETA SUS DATOS FISCALES
+========================================================
+
+  [ ] Cerrar sesión admin → Login como PADRE
+  [ ] Ir a /padre/datos-fiscales
+  [ ] Llenar todos los campos requeridos:
+        Cédula / RNC
+        Razón social (nombre o empresa)
+        Dirección fiscal  ← obligatorio
+        Teléfono de contacto  ← obligatorio
+        Correo de facturación (puede ser el mismo de la cuenta)
+        Tipo de comprobante por defecto (recomendado: E32 - Consumidor Final)
+  [ ] Intentar guardar sin dirección → debe mostrar error de validación
+  [ ] Llenar dirección y guardar → verificar snackbar de éxito
+
+  NOTA: Sin datos fiscales completados, el padre NO podrá
+  registrar niños. El formulario de registro mostrará un aviso
+  con el botón "Registrar datos fiscales".
+
+========================================================
+PASO 16 — PADRE REGISTRA A SU HIJO
+========================================================
+
+  [ ] Ir a /padre/registro-nino
+  [ ] Si los datos fiscales no están completos, la página muestra
+        el aviso amarillo. Completar primero (Paso 15).
+  [ ] Llenar los datos del niño:
+        Nombre y Apellido
+        Fecha de nacimiento (dentro del rango de edad configurado)
+  [ ] Verificar que el sistema asigna automáticamente el grupo
+        según la edad calculada en meses
+  [ ] Seleccionar la tanda haciendo clic en una de las tarjetas
+        (Base, Extendida o Completa)
+  [ ] Llenar alergias y medicamentos si aplica
+  [ ] Marcar la autorización médica si corresponde
+  [ ] Hacer clic en "Registrar niño"
+  [ ] Verificar que redirige al dashboard del padre
+
+========================================================
+PASO 17 — ADMINISTRADOR VERIFICA EL NIÑO REGISTRADO
+========================================================
+
+  [ ] Login como ADMIN
+  [ ] Ir a /admin/ninos
+  [ ] Verificar que aparece el niño con sus datos:
+        nombre, edad en meses, grupo asignado, tanda, padre, estado Activo
+  [ ] Hacer clic en el ícono de ojo (azul) → ir a /admin/ninos/{id}
+  [ ] Verificar que se muestran los datos completos:
+        datos personales, info médica, grupo y tanda asignados
+  [ ] Volver a /admin/ninos
+  [ ] Probar el cambio manual de grupo:
+        Hacer clic en el ícono de grupo (celeste)
+        Seleccionar un grupo diferente y guardar
+        Verificar que la columna "Grupo" se actualiza
+
+========================================================
+PASO 18 — EDUCADORA TOMA ASISTENCIA
+========================================================
+
+  [ ] Cerrar sesión admin → Login como EDUCADORA
+  [ ] Ir a /educadora/asistencia
+  [ ] Verificar que aparece la lista de niños del grupo asignado
+  [ ] Marcar al niño como "Presente"
+  [ ] Guardar asistencia — verificar snackbar de éxito
+  [ ] Verificar que el registro de asistencia queda guardado
+
+========================================================
+PASO 19 — EDUCADORA REGISTRA ACTIVIDADES DEL DÍA
+========================================================
+
+  [ ] Ir a /educadora/actividad (o desde el dashboard)
+  [ ] Seleccionar el niño
+  [ ] Registrar una Alimentación:
+        Hacer clic en el botón "Alimentación"
+        Llenar los campos (descripción, hora)
+        Guardar — verificar éxito
+  [ ] Registrar un Estado de Ánimo (ej. Feliz):
+        Hacer clic en "Estado de Ánimo"
+        Seleccionar el estado
+        Guardar
+  [ ] Registrar una Siesta:
+        Hacer clic en "Siesta"
+        Ingresar hora de inicio y hora de fin
+        Guardar
+  [ ] Cerrar sesión de educadora
+
+========================================================
+PASO 20 — PADRE HACE CHECK-IN
+========================================================
+
+  [ ] Login como PADRE
+  [ ] Ir a /padre/checkin
+  [ ] Verificar que el botón "Check-in" está disponible
+        (solo disponible entre las 6:30am y 9:00am)
+        Si está fuera del horario, el botón aparece deshabilitado
+  [ ] Hacer clic en "Check-in"
+  [ ] Verificar que la hora registrada es la del servidor
+  [ ] Verificar que el botón cambia a "Check-out"
+
+========================================================
+PASO 21 — PADRE VE EL REPORTE DIARIO DE SU HIJO
+========================================================
+
+  [ ] Ir al Dashboard del padre (/padre)
+  [ ] Verificar que aparecen las actividades registradas
+        por la educadora en las tarjetas del niño (timeline)
+  [ ] Hacer clic en "Ver reporte completo" para ver el detalle
+  [ ] Verificar que aparecen: alimentación, estado de ánimo, siesta
+
+========================================================
+PASO 22 — PADRE HACE CHECK-OUT
+========================================================
+
+  [ ] Volver a /padre/checkin
+  [ ] Hacer clic en "Check-out"
+  [ ] Si el niño salió después del tiempo de gracia (15 min
+        después del fin de la tanda), verificar que aparece
+        un registro de hora extra con el costo calculado
+  [ ] Cerrar sesión del padre
+
+========================================================
+PASO 23 — ADMINISTRADOR GENERA LA FACTURA
+========================================================
+
+  [ ] Login como ADMIN
+  [ ] Ir a /admin/facturas
+  [ ] Hacer clic en "+ Generar factura"
+  [ ] Seleccionar: niño, mes y año
+  [ ] Verificar que el NCF tiene el formato correcto:
+        E32XXXXXXXXX (ej. E3200000001)
+  [ ] Verificar el cálculo:
+        subtotal del mes (tanda + horas extra) + ITBIS 18% = total
+  [ ] Confirmar la generación
+  [ ] Verificar que aparece en la tabla con estado "Pendiente"
+  [ ] Verificar que el padre recibió la notificación
+        (ícono de campana en el menú del padre)
+
+  Para generar facturas de todos los niños activos a la vez:
+  [ ] Ir a /admin/facturacion
+  [ ] Seleccionar mes y año
+  [ ] Hacer clic en "Generar facturas"
+  [ ] Los niños que ya tienen factura activa del mes se omiten
+
+========================================================
+PASO 24 — PADRE VE SU FACTURA
+========================================================
+
+  [ ] Cerrar sesión admin → Login como PADRE
+  [ ] Ir a /padre/facturas
+  [ ] Verificar que aparece la factura con estado "Pendiente"
+  [ ] Hacer clic en "Ver detalle" → navegar a /padre/factura/{id}
+  [ ] Verificar que el documento muestra:
+        - Nombre, RNC, dirección y teléfono de la guardería (arriba izq.)
+        - Número de factura (F-{Año}-{Seq}) arriba a la derecha
+        - NCF fiscal debajo del número de factura
+        - Datos del padre y del niño
+        - Tabla de detalles con subtotal, ITBIS y total
+        - Instrucciones bancarias de pago (datos del banco)
+  [ ] Hacer clic en "Imprimir / PDF"
+        → se abre el diálogo de impresión del navegador
+        → los botones y el menú se ocultan (solo aparece el documento)
+
+========================================================
+PASO 25 — PADRE SUBE EL COMPROBANTE DE PAGO
+========================================================
+
+  [ ] En /padre/facturas, hacer clic en "Pagar"
+        junto a la factura pendiente
+  [ ] En /padre/pagar/{id}:
+        Seleccionar el método de pago (transferencia, depósito, etc.)
+        Ingresar la referencia bancaria
+        Ingresar el monto pagado
+        Adjuntar el comprobante (PDF, JPG o PNG, máx 8 MB)
+  [ ] Hacer clic en "Enviar comprobante"
+  [ ] Verificar snackbar de éxito
+  [ ] Verificar que la factura cambia a estado "En revisión"
+
+========================================================
+PASO 26 — ADMINISTRADOR VALIDA EL PAGO
+========================================================
+
+  [ ] Cerrar sesión padre → Login como ADMIN
+  [ ] Ir a /admin/pagos
+  [ ] Verificar que aparece el badge con el número de pagos
+        pendientes en la pestaña "Pendientes"
+  [ ] Las tarjetas muestran: # Pago (chip azul), # Factura (chip morado), NCF
+  [ ] Hacer clic en "Ver comprobante" → abre el archivo en nueva pestaña
+  [ ] Verificar que el comprobante corresponde al monto indicado
+
+  Para aprobar:
+  [ ] Hacer clic en el botón ✓ verde (Aprobar)
+  [ ] Confirmar el diálogo
+  [ ] Verificar que la tarjeta desaparece de "Pendientes"
+
+  Para rechazar:
+  [ ] Hacer clic en el botón ✕ rojo (Rechazar)
+  [ ] Ingresar el motivo del rechazo en el diálogo
+  [ ] Confirmar
+
+  [ ] Ir a la pestaña "Historial"
+  [ ] Verificar que aparece el pago con estado "Aprobado"
+  [ ] Hacer clic en el ícono de ojo → ver detalle del pago
+  [ ] Verificar que la factura cambió a estado "Pagada" en /admin/facturas
+
+========================================================
+PASO 27 — PADRE VE LA CONFIRMACIÓN DEL PAGO
+========================================================
+
+  [ ] Cerrar sesión admin → Login como PADRE
+  [ ] Verificar que en el ícono de campana aparece:
+        "Su pago ha sido aprobado"
+  [ ] Ir a /padre/facturas — verificar que la factura muestra "Pagada"
+  [ ] Ir al detalle de la factura /padre/factura/{id}
+  [ ] Verificar que aparece el botón "Ver recibo de pago"
+  [ ] Hacer clic en el botón → navegar a /padre/recibo/{pagoId}
+  [ ] Verificar que el recibo muestra:
+        - Monto en caja verde
+        - Estado: Aprobado
+        - Datos del banco y referencia
+  [ ] Probar el botón "Imprimir / PDF"
+
+========================================================
+PASO 28 — NOTA DE CRÉDITO (Sólo si aplica)
+========================================================
+
+  Este paso solo aplica si se necesita acreditar parte del monto
+  a una factura ya pagada (ej. error en la tarifa, días no asistidos).
+
+  [ ] Login como ADMIN → ir a /admin/facturas
+  [ ] Localizar la factura con estado "Pagada"
+  [ ] Hacer clic en el ícono ⊖ naranja (Emitir nota de crédito)
+  [ ] El diálogo muestra 3 tarjetas:
+        "Total factura" | "Ya acreditado" | "Disponible para NC"
+  [ ] Ingresar el monto a acreditar y el motivo
+  [ ] Confirmar — se genera NCF tipo E34 (ej. E3400000001)
+
+  [ ] Cerrar sesión admin → Login como PADRE
+  [ ] Ir a /padre/facturas
+  [ ] Verificar que la factura pagada muestra un chip "NC" naranja
+  [ ] Hacer clic en el chip o en "Ver detalle" para ver la nota de crédito
+
+========================================================
+PASO 29 — REPORTES MENSUALES (Admin)
+========================================================
+
+  [ ] Login como ADMIN
+
+  Reporte de asistencia:
+  [ ] Ir a /admin/asistencia
+  [ ] Seleccionar la fecha de hoy
+  [ ] Verificar que el niño aparece con estado "Presente"
+  [ ] Filtrar por tanda y verificar que filtra correctamente
+
+  Reporte de ingresos:
+  [ ] Ir a /admin/ingresos
+  [ ] Seleccionar el mes actual
+  [ ] Verificar que aparece el monto de la factura pagada
+  [ ] Hacer clic en "Exportar a Excel"
+  [ ] Verificar que se descarga el archivo .xlsx
+  [ ] Abrir el Excel y verificar que los datos son correctos
+
+  Morosos:
+  [ ] Ir a /admin/morosos
+  [ ] Verificar que NO aparece el niño cuya factura ya fue pagada
+  [ ] Las facturas pendientes por más de 15 días aparecen aquí
+
+========================================================
+PASO 30 — CHECKLIST DE SEGURIDAD Y ACCESOS
+========================================================
+
+  Autenticación:
+  [ ] Intentar login con contraseña incorrecta → mensaje de error
+  [ ] 5 intentos fallidos consecutivos → "Demasiados intentos, espere 15 min"
+  [ ] Cerrar sesión → botón atrás del navegador → redirige a /login
+
+  Control de roles:
+  [ ] Padre intenta ir a /admin/ninos → acceso denegado o redirige al login
+  [ ] Educadora intenta ir a /padre/facturas → acceso denegado
+  [ ] Educadora intenta ir a /admin/dashboard → acceso denegado
+
+  Reglas de negocio:
+  [ ] Intentar anular una factura ya pagada → debe mostrar error
+  [ ] Intentar generar factura duplicada (mismo niño/mes) → error
+        (solución: anular la existente primero)
+  [ ] Intentar registrar un niño sin datos fiscales
+        → /padre/registro-nino muestra aviso amarillo y bloquea el formulario
+  [ ] Emitir nota de crédito por monto mayor al disponible → error
+  [ ] Emitir nota de crédito sobre factura no pagada
+        → el botón ⊖ no aparece (solo visible en facturas Pagadas)
+  [ ] Subir comprobante de tipo no permitido (ej. .exe)
+        → rechaza con mensaje de error
+  [ ] Subir comprobante de más de 8 MB → rechaza con mensaje de error
+
+  Tokens y expiración:
+  [ ] Enlace de verificación de email expirado (>24h)
+        → "El enlace ha expirado. Solicite uno nuevo."
+  [ ] Enlace de reset de contraseña expirado (>1h)
+        → "El enlace ha expirado. Solicite uno nuevo al administrador."
+
+  Padre sin verificar:
+  [ ] Login como padre con email no verificado
+  [ ] El dashboard muestra banner amarillo: "Verifique su correo"
+  [ ] El menú lateral NO muestra: Mis niños, Pagos, Mi cuenta
+
+========================================================
+REFERENCIA RÁPIDA — FORMATOS DE NÚMEROS
+========================================================
+
+  NCF Fiscal (DGII):
+    E31XXXXXXXXX — Crédito Fiscal     (ej. E3100000001)
+    E32XXXXXXXXX — Consumidor Final   (ej. E3200000001)
+    E34XXXXXXXXX — Nota de Crédito    (ej. E3400000001)
+    El secuencial NUNCA se reutiliza, ni al anular.
+
+  Números internos del sistema (para referencia rápida):
+    Factura:       F-{Año}-{Seq:4}  ej. F-2026-0001
+    Nota crédito:  N-{Año}-{Seq:4}  ej. N-2026-0001
+    Pago:          P-{Año}-{Seq:4}  ej. P-2026-0001
+    El secuencial reinicia en 0001 cada año.
+
+========================================================
+REFERENCIA RÁPIDA — ESTADOS DEL PADRE
+========================================================
+
+  Pendiente      → recién registrado, sin verificar email
+                   Solo ve el dashboard. Menú reducido.
+
+  Email verificado → hizo clic en el enlace del correo
+                    Ve todo el menú pero cuenta en revisión.
+
+  Verificado     → el admin aprobó la cuenta
+                   Acceso completo al sistema.
+
+========================================================
+REFERENCIA RÁPIDA — DOCUMENTOS IMPRIMIBLES
+========================================================
+
+  Padre:
+    /padre/factura/{id}    → Factura (encabezado azul)
+    /padre/recibo/{pagoId} → Recibo de pago (encabezado verde)
+    /padre/nc/{ncId}       → Nota de crédito (encabezado naranja)
+
+  Admin:
+    /admin/factura/{id}    → Misma factura + sección pagos/NC
+    /admin/recibo/{pagoId} → Recibo de pago
+    /admin/nc/{ncId}       → Nota de crédito
+
+  Todos ocultan botones y menú al imprimir (CSS @media print).
+  Para "descargar" como PDF: Imprimir → Guardar como PDF.
+
+========================================================
+REFERENCIA RÁPIDA — WHATSAPP (META CLOUD API)
+========================================================
+
+  Gratuito hasta 1.000 conversaciones/mes.
+  Sin SDK externo — usa la Meta Graph API directamente.
+
+  Tipos de mensaje:
+    Template aprobado → funciona siempre, sin ventana de tiempo
+    Texto libre       → solo si el padre escribió primero en
+                        las últimas 24 horas
+
+  Para usar templates en producción:
+    1. Crear el template en Meta Business Manager
+    2. Esperar la aprobación (1-2 días hábiles)
+    3. En /admin/configuracion-notificaciones → pestaña "Plantillas"
+       → seleccionar evento → llenar "Nombre del template Meta"
+       (ej. "factura_generada")
+    El sistema usará el template automáticamente al enviar.
+
+========================================================
+  FIN DEL FLUJO
+========================================================

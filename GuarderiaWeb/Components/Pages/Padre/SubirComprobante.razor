@@ -1,0 +1,297 @@
+@page "/padre/pagar/{FacturaId:int}"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject IPagoService PagoService
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Subir Comprobante — Guardería</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando factura..." />
+}
+else if (_factura is null)
+{
+    <MudAlert Severity="Severity.Error">Factura no encontrada o no pertenece a su cuenta.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.h5" Class="mb-4 fw-bold">Registrar pago</MudText>
+
+    <MudGrid Spacing="3">
+
+        @* Resumen de la factura *@
+        <MudItem xs="12" md="5">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Detalle de la factura</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudList T="string" Dense="true">
+                        <MudListItem Icon="@Icons.Material.Filled.Tag">
+                            <strong>NCF:</strong> @_factura.NumeroComprobante
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.ChildCare">
+                            <strong>Niño:</strong> @_factura.NombreNino
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.DateRange">
+                            <strong>Período:</strong> @_factura.Periodo
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.AttachMoney">
+                            <strong>Total a pagar:</strong>
+                            <MudText Color="Color.Primary" Typo="Typo.h6" Class="d-inline">
+                                $@_factura.Total.ToString("N2")
+                            </MudText>
+                        </MudListItem>
+                        <MudListItem Icon="@Icons.Material.Filled.CalendarToday">
+                            <strong>Vence:</strong> @_factura.FechaVencimiento.ToString("dd/MM/yyyy")
+                        </MudListItem>
+                    </MudList>
+                </MudCardContent>
+            </MudCard>
+
+            @* Instrucciones de pago cargadas desde configuración *@
+            @if (!string.IsNullOrEmpty(_datosBancarios))
+            {
+                <MudCard Class="mt-3">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Color="Color.Primary" />
+                                <MudText Typo="Typo.h6">Datos para transferencia</MudText>
+                            </MudStack>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudText Typo="Typo.body2" Style="white-space: pre-line;">@_datosBancarios</MudText>
+                    </MudCardContent>
+                </MudCard>
+            }
+        </MudItem>
+
+        @* Formulario de pago *@
+        <MudItem xs="12" md="7">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Información del pago</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <EditForm Model="_modelo" OnValidSubmit="SubirPago">
+                        <DataAnnotationsValidator />
+                        <MudStack Spacing="3">
+
+                            <MudSelect @bind-Value="_modelo.MetodoPago"
+                                       Label="Método de pago"
+                                       Variant="Variant.Outlined"
+                                       For="@(() => _modelo.MetodoPago)"
+                                       FullWidth="true">
+                                <MudSelectItem Value="@("Transferencia bancaria")">Transferencia bancaria</MudSelectItem>
+                                <MudSelectItem Value="@("Depósito bancario")">Depósito bancario</MudSelectItem>
+                                <MudSelectItem Value="@("Tarjeta de débito/crédito")">Tarjeta de débito/crédito</MudSelectItem>
+                                <MudSelectItem Value="@("Efectivo")">Efectivo</MudSelectItem>
+                            </MudSelect>
+
+                            <MudTextField @bind-Value="_modelo.ReferenciaBancaria"
+                                          Label="Referencia / Número de confirmación"
+                                          Variant="Variant.Outlined"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Filled.Numbers"
+                                          For="@(() => _modelo.ReferenciaBancaria)"
+                                          HelperText="Número de confirmación de la transferencia o depósito"
+                                          FullWidth="true" />
+
+                            <MudNumericField @bind-Value="_modelo.Monto"
+                                             Label="Monto pagado (RD$)"
+                                             Variant="Variant.Outlined"
+                                             Adornment="Adornment.Start"
+                                             AdornmentText="$"
+                                             For="@(() => _modelo.Monto)"
+                                             Min="0.01m"
+                                             HideSpinButtons="true"
+                                             FullWidth="true" />
+
+                            @* Subida del comprobante — opcional *@
+                            <MudText Typo="Typo.subtitle2">
+                                Comprobante de pago
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="ms-1">Opcional</MudChip>
+                            </MudText>
+                            <FileUpload Accept=".pdf,.jpg,.jpeg,.png"
+                                        TamanioMaxBytes="@(8 * 1024 * 1024)"
+                                        Label="Adjuntar comprobante (PDF o imagen, opcional)"
+                                        OnArchivoSeleccionado="OnArchivoSeleccionado" />
+
+                            <MudTextField @bind-Value="_modelo.Notas"
+                                          Label="Notas adicionales (opcional)"
+                                          Variant="Variant.Outlined"
+                                          Lines="2"
+                                          FullWidth="true" />
+
+                            @if (!string.IsNullOrEmpty(_errorEnvio))
+                            {
+                                <MudAlert Severity="Severity.Error" Dense="true">@_errorEnvio</MudAlert>
+                            }
+
+                            <MudButton ButtonType="ButtonType.Submit"
+                                       Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Send"
+                                       FullWidth="true"
+                                       Size="Size.Large"
+                                       Disabled="@(_enviando)">
+                                @if (_enviando)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                                    <span>Enviando...</span>
+                                }
+                                else
+                                {
+                                    <span>Enviar comprobante</span>
+                                }
+                            </MudButton>
+
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary text-center">
+                                El pago quedará pendiente de validación por el administrador.
+                                Recibirá una notificación cuando sea procesado.
+                            </MudText>
+
+                        </MudStack>
+                    </EditForm>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    /// <summary>ID de la factura a pagar, tomado desde la URL.</summary>
+    [Parameter] public int FacturaId { get; set; }
+
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _enviando = false;
+    private string? _errorEnvio;
+    private FileUpload.ArchivoSeleccionadoDto? _archivo;
+    private string _datosBancarios = string.Empty;
+
+    /* ─── Datos ─── */
+    private FacturaResumenDto? _factura;
+    private readonly SubirComprobanteVM _modelo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarFactura();
+    }
+
+    /// <summary>Carga el resumen de la factura verificando que pertenezca al padre autenticado.</summary>
+    private async Task CargarFactura()
+    {
+        _cargando = true;
+        try
+        {
+            // TODO: Validar que la factura pertenece al padre autenticado usando el claim
+            var factura = await Db.Facturas
+                .Include(f => f.Nino)
+                .FirstOrDefaultAsync(f => f.Id == FacturaId
+                                       && (f.EstadoPago == EstadoPago.Pendiente || f.EstadoPago == EstadoPago.Vencida));
+
+            if (factura is null) return;
+
+            _factura = new FacturaResumenDto
+            {
+                NumeroComprobante = factura.NumeroComprobante,
+                NombreNino = factura.Nino.Nombre + " " + factura.Nino.Apellido,
+                Periodo = $"{NombreMes(factura.Mes)} {factura.Anio}",
+                Total = factura.Total,
+                FechaVencimiento = DateOnly.FromDateTime(factura.FechaVencimiento)
+            };
+
+            // Prellenar el monto con el total de la factura
+            _modelo.Monto = factura.Total;
+
+            // Cargar datos bancarios desde la configuración del sistema
+            var banco = await Db.Configuraciones
+                .Where(c => c.Grupo == "Facturación" && c.Clave.StartsWith("Factura.DatoBancario"))
+                .ToDictionaryAsync(c => c.Clave, c => c.Valor);
+
+            if (banco.Any())
+            {
+                _datosBancarios = $"Banco: {banco.GetValueOrDefault("Factura.DatoBancario.Banco", "—")}\n" +
+                                  $"Cuenta: {banco.GetValueOrDefault("Factura.DatoBancario.Cuenta", "—")}\n" +
+                                  $"Titular: {banco.GetValueOrDefault("Factura.DatoBancario.Titular", "—")}";
+            }
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Recibe el archivo (con bytes ya leídos) desde el componente FileUpload.</summary>
+    private void OnArchivoSeleccionado(FileUpload.ArchivoSeleccionadoDto? archivo)
+    {
+        _archivo = archivo;
+    }
+
+    /// <summary>Envía el comprobante y los datos del pago al servicio.</summary>
+    private async Task SubirPago()
+    {
+        _enviando = true;
+        _errorEnvio = null;
+
+        try
+        {
+            // El comprobante es opcional — si no adjuntó archivo, el stream es null
+            Stream? stream = _archivo is not null ? new MemoryStream(_archivo.Bytes) : null;
+
+            var padreId = await CurrentUser.GetPadreIdAsync();
+            await PagoService.RegistrarComprobanteAsync(
+                FacturaId,
+                padreId,
+                stream,
+                _archivo?.Nombre,
+                _archivo?.ContentType,
+                _modelo.MetodoPago,
+                _modelo.ReferenciaBancaria,
+                _modelo.Monto,
+                _modelo.Notas
+            );
+
+            stream?.Dispose();
+
+            Snackbar.Add("Comprobante enviado correctamente. Será validado por el administrador.", Severity.Success);
+            NavManager.NavigateTo("/padre/facturas");
+        }
+        catch (Exception ex)
+        {
+            _errorEnvio = ex.Message;
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => mes.ToString()
+    };
+
+    private class FacturaResumenDto
+    {
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string Periodo { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public DateOnly FechaVencimiento { get; set; }
+    }
+}

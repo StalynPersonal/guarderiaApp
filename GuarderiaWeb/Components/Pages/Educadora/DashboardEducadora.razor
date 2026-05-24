@@ -1,0 +1,246 @@
+@page "/educadora"
+@page "/educadora/dashboard"
+@attribute [Authorize(Policy = "AdminOEducadora")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Mi Panel — Educadora</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Mi grupo — hoy</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando grupo..." />
+}
+else
+{
+    @* Resumen rápido del día *@
+    <MudGrid Spacing="3" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-3 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_presentes</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Presentes</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-3 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_ausentes</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Ausentes</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-3 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_sinMarcar</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Sin marcar</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-3 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_actividadesHoy</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Actividades hoy</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* Acciones rápidas *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.HowToReg"
+                       Href="/educadora/asistencia"
+                       FullWidth="true"
+                       Size="Size.Large">
+                Tomar asistencia
+            </MudButton>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Success"
+                       StartIcon="@Icons.Material.Filled.AddTask"
+                       Href="/educadora/actividad"
+                       FullWidth="true"
+                       Size="Size.Large">
+                Registrar actividad
+            </MudButton>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Error"
+                       StartIcon="@Icons.Material.Filled.Emergency"
+                       Href="/educadora/incidentes"
+                       FullWidth="true"
+                       Size="Size.Large">
+                Reportar incidente
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+
+    @* Lista de niños del grupo *@
+    <MudCard>
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">Niños del grupo</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent Class="pt-0">
+            @if (_ninos.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">No hay niños asignados al grupo.</MudAlert>
+            }
+            else
+            {
+                <MudList T="NinoResumenDto" Dense="true">
+                    @foreach (var nino in _ninos)
+                    {
+                        <MudListItem>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudAvatar Color="@ObtenerColorEstado(nino.Estado)" Size="Size.Small">
+                                        @nino.Nombre[0]
+                                    </MudAvatar>
+                                    <div>
+                                        <MudText Typo="Typo.body2"><strong>@nino.NombreCompleto</strong></MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            @nino.EdadMeses meses — @nino.NombreTanda
+                                        </MudText>
+                                    </div>
+                                </MudStack>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudChip T="string"
+                                             Color="@ObtenerColorEstado(nino.Estado)"
+                                             Size="Size.Small">
+                                        @DescripcionEstado(nino.Estado)
+                                    </MudChip>
+                                    @* Botón de acción rápida para registrar actividad *@
+                                    <MudIconButton Icon="@Icons.Material.Filled.AddTask"
+                                                   Size="Size.Small"
+                                                   Color="Color.Primary"
+                                                   Title="Registrar actividad"
+                                                   OnClick="@(() => NavManager.NavigateTo("/educadora/actividad"))" />
+                                </MudStack>
+                            </MudStack>
+                        </MudListItem>
+                    }
+                </MudList>
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    private bool _cargando = true;
+    private int _presentes;
+    private int _ausentes;
+    private int _sinMarcar;
+    private int _actividadesHoy;
+    private List<NinoResumenDto> _ninos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>Carga el grupo y el estado de asistencia del día actual.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+
+        try
+        {
+            var educadoraId = await CurrentUser.GetEducadoraIdAsync();
+
+            // Niños activos en grupos asignados a esta educadora — Any evita CTE en EF Core 9
+            var ninos = await Db.Ninos
+                .Where(n => n.Activo && n.GrupoId != null &&
+                            Db.Grupos.Any(g => g.EducadoraId == educadoraId && g.Id == n.GrupoId))
+                .OrderBy(n => n.Nombre)
+                .ToListAsync();
+
+            // Asistencias de hoy — filtradas por grupos de la educadora sin lista local
+            var asistencias = await Db.Asistencias
+                .Where(a => a.Fecha == hoy &&
+                            Db.Ninos.Any(n => n.Id == a.NinoId && n.GrupoId != null &&
+                                         Db.Grupos.Any(g => g.Id == n.GrupoId && g.EducadoraId == educadoraId)))
+                .ToDictionaryAsync(a => a.NinoId);
+
+            // Actividades registradas hoy por esta educadora
+            _actividadesHoy = await Db.Actividades
+                .CountAsync(a => a.Fecha == hoy && a.EducadoraId == educadoraId);
+
+            foreach (var nino in ninos)
+            {
+                asistencias.TryGetValue(nino.Id, out var asistencia);
+
+                // Inscripción del mes para obtener la tanda
+                var inscripcion = await Db.Inscripciones
+                    .Include(i => i.Tanda)
+                    .FirstOrDefaultAsync(i => i.NinoId == nino.Id
+                                           && i.Mes == hoy.Month
+                                           && i.Anio == hoy.Year
+                                           && i.Activo);
+
+                _ninos.Add(new NinoResumenDto
+                {
+                    Id = nino.Id,
+                    Nombre = nino.Nombre,
+                    NombreCompleto = nino.Nombre + " " + nino.Apellido,
+                    EdadMeses = nino.EdadEnMeses,
+                    NombreTanda = inscripcion?.Tanda.Nombre ?? "Sin tanda",
+                    Estado = asistencia?.Estado
+                });
+            }
+
+            _presentes = _ninos.Count(n => n.Estado == EstadoAsistencia.Presente
+                                        || n.Estado == EstadoAsistencia.TardanzaEntrada);
+            _ausentes = _ninos.Count(n => n.Estado == EstadoAsistencia.Ausente);
+            _sinMarcar = _ninos.Count(n => n.Estado == null);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static Color ObtenerColorEstado(EstadoAsistencia? estado) => estado switch
+    {
+        EstadoAsistencia.Presente or EstadoAsistencia.TardanzaEntrada => Color.Success,
+        EstadoAsistencia.Ausente => Color.Error,
+        EstadoAsistencia.SalidaTemprana => Color.Warning,
+        _ => Color.Default
+    };
+
+    private static string DescripcionEstado(EstadoAsistencia? estado) => estado switch
+    {
+        EstadoAsistencia.Presente => "Presente",
+        EstadoAsistencia.TardanzaEntrada => "Tardanza",
+        EstadoAsistencia.Ausente => "Ausente",
+        EstadoAsistencia.SalidaTemprana => "Salida temprana",
+        _ => "Sin registrar"
+    };
+
+    private class NinoResumenDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public int EdadMeses { get; set; }
+        public string NombreTanda { get; set; } = string.Empty;
+        public EstadoAsistencia? Estado { get; set; }
+    }
+}

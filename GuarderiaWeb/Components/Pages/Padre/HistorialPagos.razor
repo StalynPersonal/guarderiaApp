@@ -1,0 +1,204 @@
+@page "/padre/historial-pagos"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Historial de Pagos — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Historial de pagos</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Todos tus pagos registrados, con estado y enlace al comprobante.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando historial..." />
+}
+else
+{
+    @* ── KPIs ───────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #28a745;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pagos aprobados</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Success">
+                        @_pagos.Count(p => p.Aprobado)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #1565c0;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total pagado</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Primary">
+                        $@_pagos.Where(p => p.Aprobado).Sum(p => p.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #ffc107;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pendientes de validar</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">
+                        @_pagos.Count(p => !p.Aprobado && !p.Rechazado)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Rechazados</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">
+                        @_pagos.Count(p => p.Rechazado)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_pagos.Count > 0)
+    {
+        <MudDataGrid T="PagoHistDto" Items="_pagos" Dense="true" Hover="true"
+                     Striped="true" Elevation="2" Filterable="true">
+            <ToolBarContent>
+                <MudSpacer />
+                <MudTextField @bind-Value="_busqueda" Placeholder="Buscar..."
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                              Immediate="true" Class="mt-0" />
+            </ToolBarContent>
+            <Columns>
+                <PropertyColumn Property="x => x.NumeroPago" Title="# Pago" />
+                <PropertyColumn Property="x => x.NumeroFactura" Title="Factura" />
+                <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+                <PropertyColumn Property="x => x.Periodo" Title="Período" />
+                <TemplateColumn Title="Monto">
+                    <CellTemplate>
+                        <MudText Class="fw-bold">$@context.Item.Monto.ToString("N2")</MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.Metodo" Title="Método" />
+                <PropertyColumn Property="x => x.FechaPago" Title="Fecha" Format="dd/MM/yyyy" />
+                <TemplateColumn Title="Estado">
+                    <CellTemplate>
+                        @if (context.Item.Aprobado)
+                        {
+                            <MudChip T="string" Color="Color.Success" Size="Size.Small">Aprobado</MudChip>
+                        }
+                        else if (context.Item.Rechazado)
+                        {
+                            <MudChip T="string" Color="Color.Error" Size="Size.Small"
+                                     title="@context.Item.MotivoRechazo">
+                                Rechazado
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Color="Color.Warning" Size="Size.Small">Pendiente</MudChip>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="" Sortable="false" Filterable="false">
+                    <CellTemplate>
+                        @if (context.Item.Aprobado)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Receipt"
+                                           Size="Size.Small" Color="Color.Primary"
+                                           Title="Ver recibo"
+                                           OnClick="@(() => NavManager.NavigateTo($"/padre/recibo/{context.Item.PagoId}"))" />
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+            <PagerContent>
+                <MudDataGridPager T="PagoHistDto" PageSizeOptions="[10, 25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">
+            Aún no tienes pagos registrados.
+        </MudAlert>
+    }
+}
+
+@code {
+    private bool _cargando = true;
+    private string _busqueda = string.Empty;
+    private List<PagoHistDto> _pagos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var padreId = await CurrentUser.GetPadreIdAsync();
+
+            _pagos = await (
+                from p in Db.Pagos
+                join f in Db.Facturas on p.FacturaId equals f.Id
+                join n in Db.Ninos on f.NinoId equals n.Id
+                where f.PadreId == padreId
+                orderby p.FechaPago descending
+                select new PagoHistDto
+                {
+                    PagoId        = p.Id,
+                    NumeroPago    = p.NumeroPago,
+                    NumeroFactura = f.NumeroFactura,
+                    NombreNino    = n.Nombre + " " + n.Apellido,
+                    Periodo       = f.Mes.ToString() + "/" + f.Anio.ToString(),
+                    Monto         = p.Monto,
+                    Metodo        = p.MetodoPago,
+                    FechaPago     = p.FechaPago,
+                    Aprobado      = p.ValidadoPorAdminId != null && !p.Rechazado,
+                    Rechazado     = p.Rechazado,
+                    MotivoRechazo = p.MotivoRechazo ?? string.Empty
+                }
+            ).ToListAsync();
+
+            // Formatear período legible
+            foreach (var p in _pagos)
+            {
+                var partes = p.Periodo.Split('/');
+                if (partes.Length == 2 && int.TryParse(partes[0], out var m) && int.TryParse(partes[1], out var a))
+                    p.Periodo = NombreMes(m) + " " + a;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => m.ToString()
+    };
+
+    private class PagoHistDto
+    {
+        public int PagoId { get; set; }
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string Periodo { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string Metodo { get; set; } = string.Empty;
+        public DateTime FechaPago { get; set; }
+        public bool Aprobado { get; set; }
+        public bool Rechazado { get; set; }
+        public string MotivoRechazo { get; set; } = string.Empty;
+    }
+}

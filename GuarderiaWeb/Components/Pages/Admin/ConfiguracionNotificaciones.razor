@@ -1,0 +1,1069 @@
+@page "/admin/notificaciones"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject INotificacionDispatcher Dispatcher
+@inject EmailChannel EmailChannel
+@inject WhatsAppChannel WhatsAppChannel
+@inject IConfiguracionService ConfigService
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Configuracion de Notificaciones — Guarderia</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Configuracion de notificaciones</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Active o desactive canales por tipo de evento. Los cambios se aplican de inmediato.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando configuracion..." />
+}
+else
+{
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4">
+
+        @* ── Tab: Canales por evento ──────────────────────────────────────── *@
+        <MudTabPanel Text="Canales por evento" Icon="@Icons.Material.Filled.Settings">
+            <MudTable Items="_configs"
+                      Hover="true"
+                      Striped="true"
+                      Dense="true"
+                      Class="mt-3">
+                <HeaderContent>
+                    <MudTh>Evento</MudTh>
+                    <MudTh Style="text-align:center">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Justify="Justify.Center">
+                            <MudIcon Icon="@Icons.Material.Filled.Dashboard" Size="Size.Small" />
+                            <span>Dashboard</span>
+                        </MudStack>
+                    </MudTh>
+                    <MudTh Style="text-align:center">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Justify="Justify.Center">
+                            <MudIcon Icon="@Icons.Material.Filled.Email" Size="Size.Small" />
+                            <span>Email</span>
+                        </MudStack>
+                    </MudTh>
+                    <MudTh Style="text-align:center">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Justify="Justify.Center">
+                            <MudIcon Icon="@Icons.Material.Filled.Chat" Size="Size.Small" />
+                            <span>WhatsApp</span>
+                        </MudStack>
+                    </MudTh>
+                    <MudTh>Acciones</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <MudText Typo="Typo.body2">@ObtenerEtiquetaEvento(context.TipoEvento)</MudText>
+                    </MudTd>
+                    <MudTd Style="text-align:center">
+                        <MudSwitch @bind-Value="context.CanalDashboard"
+                                   Color="Color.Primary"
+                                   T="bool" />
+                    </MudTd>
+                    <MudTd Style="text-align:center">
+                        <MudSwitch @bind-Value="context.CanalEmail"
+                                   Color="Color.Primary"
+                                   T="bool" />
+                    </MudTd>
+                    <MudTd Style="text-align:center">
+                        <MudSwitch @bind-Value="context.CanalWhatsApp"
+                                   Color="Color.Primary"
+                                   T="bool" />
+                    </MudTd>
+                    <MudTd>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   OnClick="@(() => GuardarConfigAsync(context))">
+                            Guardar
+                        </MudButton>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Text"
+                                   Color="Color.Secondary"
+                                   OnClick="@(() => AbrirPrueba(context.TipoEvento))">
+                            Probar
+                        </MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudTabPanel>
+
+        @* ── Tab: Plantillas ───────────────────────────────────────────────── *@
+        <MudTabPanel Text="Plantillas de mensajes" Icon="@Icons.Material.Filled.EditNote">
+            <MudGrid Spacing="3" Class="mt-3">
+                <MudItem xs="12" sm="4">
+                    @* Selector tipo evento + canal *@
+                    <MudCard>
+                        <MudCardContent>
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Seleccionar plantilla</MudText>
+                            <MudSelect T="int" @bind-Value="_plantillaTipoEvento"
+                                       Label="Tipo de evento"
+                                       Variant="Variant.Outlined"
+                                       Class="mb-2">
+                                @foreach (var (ev, desc) in _etiquetasEvento)
+                                {
+                                    <MudSelectItem T="int" Value="@((int)ev)">@desc</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudSelect T="CanalNotificacion" @bind-Value="_plantillaCanal"
+                                       Label="Canal"
+                                       Variant="Variant.Outlined"
+                                       Class="mb-3">
+                                <MudSelectItem T="CanalNotificacion" Value="CanalNotificacion.Email">Email</MudSelectItem>
+                                <MudSelectItem T="CanalNotificacion" Value="CanalNotificacion.WhatsApp">WhatsApp</MudSelectItem>
+                                <MudSelectItem T="CanalNotificacion" Value="CanalNotificacion.Dashboard">Dashboard</MudSelectItem>
+                            </MudSelect>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       FullWidth="true"
+                                       OnClick="CargarPlantillaAsync">
+                                Cargar
+                            </MudButton>
+                        </MudCardContent>
+                    </MudCard>
+
+                    @* Referencia de placeholders *@
+                    <MudCard Class="mt-3">
+                        <MudCardContent>
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Placeholders disponibles</MudText>
+                            @foreach (var p in _placeholders)
+                            {
+                                <MudChip T="string" Size="Size.Small" Class="me-1 mb-1" OnClick="@(() => InsertarPlaceholder(p))">
+                                    @p
+                                </MudChip>
+                            }
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" sm="8">
+                    @if (_plantillaActual is not null)
+                    {
+                        <MudCard>
+                            <MudCardContent>
+                                @* Asunto solo aplica para Email y Dashboard *@
+                                @if (_plantillaCanal != CanalNotificacion.WhatsApp)
+                                {
+                                    <MudTextField @bind-Value="_plantillaActual.Asunto"
+                                                  Label="Asunto / Título"
+                                                  Variant="Variant.Outlined"
+                                                  Class="mb-3"
+                                                  Immediate="true" />
+                                }
+
+                                <MudTextField @bind-Value="_plantillaActual.Cuerpo"
+                                              Label="Cuerpo del mensaje"
+                                              Variant="Variant.Outlined"
+                                              Lines="8"
+                                              Immediate="true"
+                                              HelperText="Use {{NombreNino}}, {{Hora}}, {{Monto}}, {{FechaVencimiento}}, {{NombreGuarderia}}" />
+
+                                @* Campo NombreTemplateMeta — solo visible para canal WhatsApp *@
+                                @if (_plantillaCanal == CanalNotificacion.WhatsApp)
+                                {
+                                    <MudDivider Class="my-4" />
+                                    <MudText Typo="Typo.subtitle2" Class="mb-1">
+                                        <MudIcon Icon="@Icons.Material.Filled.Chat" Size="Size.Small" Class="me-1" />
+                                        Template de Meta (WhatsApp)
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary mb-3 d-block">
+                                        El <strong>Cuerpo</strong> de arriba es el texto que subes a Meta para aprobación.
+                                        Una vez aprobado, escribe aquí el nombre exacto del template tal como aparece en
+                                        Meta Business Manager.
+                                    </MudText>
+                                    <MudTextField @bind-Value="_plantillaActual.NombreTemplateMeta"
+                                                  Label="Nombre del template en Meta"
+                                                  Variant="Variant.Outlined"
+                                                  Placeholder="ej: factura_generada"
+                                                  Immediate="true"
+                                                  Adornment="Adornment.Start"
+                                                  AdornmentIcon="@Icons.Material.Filled.CheckCircle"
+                                                  AdornmentColor="@(string.IsNullOrWhiteSpace(_plantillaActual.NombreTemplateMeta) ? Color.Default : Color.Success)"
+                                                  HelperText="@(string.IsNullOrWhiteSpace(_plantillaActual.NombreTemplateMeta) ? "⚠ Sin template configurado — los mensajes solo se enviarán si el padre escribió primero en las últimas 24h." : "✅ Template configurado — los mensajes se enviarán siempre.")" />
+                                }
+                            </MudCardContent>
+                            <MudCardActions>
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           OnClick="GuardarPlantillaAsync"
+                                           Disabled="_guardando">
+                                    @(_guardando ? "Guardando..." : "Guardar plantilla")
+                                </MudButton>
+                            </MudCardActions>
+                        </MudCard>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Info">
+                            Seleccione un tipo de evento y canal para editar la plantilla.
+                        </MudAlert>
+                    }
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        @* ── Tab: Configuración SMTP ───────────────────────────────────────── *@
+        <MudTabPanel Text="Configuración SMTP" Icon="@Icons.Material.Filled.Email">
+            <MudGrid Spacing="3" Class="mt-3">
+                <MudItem xs="12" md="7">
+                    <MudCard>
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Servidor de correo saliente</MudText>
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    Compatible con Gmail, Outlook, Yahoo y cualquier servidor SMTP.
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="8">
+                                    <MudTextField @bind-Value="_smtpHost"
+                                                  Label="Host SMTP"
+                                                  Variant="Variant.Outlined"
+                                                  Placeholder="smtp.gmail.com"
+                                                  Immediate="true"
+                                                  FullWidth="true" />
+                                </MudItem>
+                                <MudItem xs="12" sm="4">
+                                    <MudNumericField @bind-Value="_smtpPuerto"
+                                                     Label="Puerto"
+                                                     Variant="Variant.Outlined"
+                                                     Min="1"
+                                                     Max="65535"
+                                                     FullWidth="true" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_smtpUsuario"
+                                                  Label="Usuario / Correo remitente"
+                                                  InputType="InputType.Email"
+                                                  Variant="Variant.Outlined"
+                                                  Placeholder="guarderia@gmail.com"
+                                                  Immediate="true"
+                                                  FullWidth="true" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_smtpClave"
+                                                  Label="Contraseña / App Password"
+                                                  InputType="@_tipoClaveSmtp"
+                                                  Variant="Variant.Outlined"
+                                                  Adornment="Adornment.End"
+                                                  AdornmentIcon="@_iconoClaveSmtp"
+                                                  OnAdornmentClick="ToggleClaveSmtp"
+                                                  Immediate="true"
+                                                  FullWidth="true" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_smtpNombreRemitente"
+                                                  Label="Nombre del remitente"
+                                                  Variant="Variant.Outlined"
+                                                  Placeholder="Creceré Guardería"
+                                                  Immediate="true"
+                                                  FullWidth="true" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudSwitch @bind-Value="_smtpSsl"
+                                               Label="Usar SSL/TLS"
+                                               Color="Color.Primary"
+                                               T="bool" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudCardContent>
+                        <MudCardActions>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Save"
+                                       OnClick="GuardarSmtpAsync"
+                                       Disabled="_guardandoSmtp">
+                                @(_guardandoSmtp ? "Guardando..." : "Guardar configuración")
+                            </MudButton>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" md="5">
+                    @* Instrucciones Gmail *@
+                    <MudCard>
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.subtitle1" Class="fw-bold">
+                                    <MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Class="me-1" />
+                                    Configuración para Gmail
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent Class="pt-0">
+                            <MudList T="string" Dense="true">
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2"><strong>Host:</strong> smtp.gmail.com</MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2"><strong>Puerto:</strong> 587</MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2"><strong>SSL:</strong> Activado</MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2"><strong>Usuario:</strong> su correo Gmail</MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2">
+                                        <strong>Contraseña:</strong> App Password de Google
+                                        (no la contraseña normal)
+                                    </MudText>
+                                </MudListItem>
+                            </MudList>
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                <MudText Typo="Typo.caption">
+                                    Gmail requiere una <strong>App Password</strong>.
+                                    Actívela en: Cuenta Google → Seguridad → Verificación en 2 pasos →
+                                    Contraseñas de aplicaciones.
+                                </MudText>
+                            </MudAlert>
+                        </MudCardContent>
+                    </MudCard>
+
+                    @* Correo de prueba *@
+                    <MudCard Class="mt-3">
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.subtitle1" Class="fw-bold">Enviar correo de prueba</MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent Class="pt-0">
+                            <MudTextField @bind-Value="_emailPruebaSmtp"
+                                          Label="Correo de destino"
+                                          InputType="InputType.Email"
+                                          Variant="Variant.Outlined"
+                                          Placeholder="admin@ejemplo.com"
+                                          FullWidth="true" />
+                        </MudCardContent>
+                        <MudCardActions>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.Send"
+                                       OnClick="EnviarPruebaSmtpAsync"
+                                       Disabled="_enviandoPruebaSmtp || string.IsNullOrWhiteSpace(_emailPruebaSmtp)"
+                                       FullWidth="true">
+                                @(_enviandoPruebaSmtp ? "Enviando..." : "Enviar correo de prueba")
+                            </MudButton>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        @* ── Tab: Configuración WhatsApp (Meta Cloud API) ─────────────────── *@
+        <MudTabPanel Text="Configuración WhatsApp" Icon="@Icons.Material.Filled.Chat">
+            <MudGrid Spacing="3" Class="mt-3">
+
+                @* ── Formulario de credenciales ── *@
+                <MudItem xs="12" md="7">
+                    <MudCard>
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Meta WhatsApp Cloud API</MudText>
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    Gratuito hasta 1.000 conversaciones/mes. Sin intermediarios.
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_metaPhoneNumberId"
+                                                  Label="Phone Number ID"
+                                                  Variant="Variant.Outlined"
+                                                  Placeholder="123456789012345"
+                                                  Immediate="true"
+                                                  FullWidth="true"
+                                                  HelperText="Lo encuentras en Meta for Developers → WhatsApp → Configuración de la API" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="_metaAccessToken"
+                                                  Label="Access Token"
+                                                  InputType="@_tipoTokenMeta"
+                                                  Variant="Variant.Outlined"
+                                                  Adornment="Adornment.End"
+                                                  AdornmentIcon="@_iconoTokenMeta"
+                                                  OnAdornmentClick="ToggleTokenMeta"
+                                                  Immediate="true"
+                                                  FullWidth="true"
+                                                  HelperText="Usa un token permanente de System User para producción (no el temporal de 24h)" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudCardContent>
+                        <MudCardActions>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Save"
+                                       OnClick="GuardarMetaAsync"
+                                       Disabled="_guardandoMeta">
+                                @(_guardandoMeta ? "Guardando..." : "Guardar configuración")
+                            </MudButton>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" md="5">
+                    @* Instrucciones para obtener los datos *@
+                    <MudCard>
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.subtitle1" Class="fw-bold">
+                                    <MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Class="me-1" />
+                                    Cómo obtener las credenciales
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent Class="pt-0">
+                            <MudList T="string" Dense="true">
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2">Entra a <strong>developers.facebook.com</strong></MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2">Selecciona tu app → <strong>WhatsApp → Configuración de la API</strong></MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2">Copia el <strong>Phone Number ID</strong> y el <strong>Access Token</strong></MudText>
+                                </MudListItem>
+                                <MudListItem Icon="@Icons.Material.Filled.Circle" IconSize="Size.Small">
+                                    <MudText Typo="Typo.body2">Para producción: usa un token permanente desde <strong>Business Manager → Usuarios del sistema</strong></MudText>
+                                </MudListItem>
+                            </MudList>
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                <MudText Typo="Typo.caption">
+                                    El token de la pantalla de API <strong>expira en 24h</strong>.
+                                    Para la app en producción necesitas un <strong>token permanente</strong>
+                                    de un System User en Meta Business Manager.
+                                </MudText>
+                            </MudAlert>
+                        </MudCardContent>
+                    </MudCard>
+
+                    @* Mensaje de prueba *@
+                    <MudCard Class="mt-3">
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.subtitle1" Class="fw-bold">Enviar mensaje de prueba</MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent Class="pt-0">
+                            <MudTextField @bind-Value="_telefonoPruebaMeta"
+                                          Label="Número de destino"
+                                          Variant="Variant.Outlined"
+                                          Placeholder="+18091234567"
+                                          FullWidth="true"
+                                          HelperText="Con código de país, sin espacios" />
+                        </MudCardContent>
+                        <MudCardActions>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.Send"
+                                       OnClick="EnviarPruebaMetaAsync"
+                                       Disabled="@(_enviandoPruebaMeta || string.IsNullOrWhiteSpace(_telefonoPruebaMeta) || string.IsNullOrWhiteSpace(_metaPhoneNumberId) || string.IsNullOrWhiteSpace(_metaAccessToken))"
+                                       FullWidth="true">
+                                @(_enviandoPruebaMeta ? "Enviando..." : "Enviar WhatsApp de prueba")
+                            </MudButton>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+    </MudTabs>
+}
+
+@* ── Dialog de notificacion de prueba ───────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogPrueba" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Enviar notificacion de prueba</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Evento: <strong>@ObtenerEtiquetaEvento(_eventoParaPrueba)</strong>
+        </MudText>
+
+        @* Solo muestra los campos correspondientes a los canales activos del evento *@
+        @if (_configPrueba?.CanalDashboard == true)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                <MudText Typo="Typo.caption">
+                    La notificación de <strong>Dashboard</strong> se enviará automáticamente al administrador.
+                </MudText>
+            </MudAlert>
+        }
+
+        @if (_configPrueba?.CanalEmail == true)
+        {
+            <MudTextField @bind-Value="_emailPrueba"
+                          Label="Email de destino"
+                          InputType="InputType.Email"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Email"
+                          Immediate="true"
+                          Class="mb-3" />
+        }
+
+        @if (_configPrueba?.CanalWhatsApp == true)
+        {
+            <MudTextField @bind-Value="_telefonoPrueba"
+                          Label="Teléfono WhatsApp (con código de país)"
+                          Placeholder="+18091234567"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Chat"
+                          Immediate="true"
+                          Class="mb-3"
+                          HelperText="Incluir código de país, ej: +1809... (Rep. Dom.)" />
+        }
+
+        @* Si el evento solo tiene Dashboard activo, no hay campos extra *@
+        @if (_configPrueba?.CanalEmail != true && _configPrueba?.CanalWhatsApp != true && _configPrueba?.CanalDashboard != true)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true">
+                Este evento no tiene canales activos. Active al menos uno y guarde antes de probar.
+            </MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogPrueba = false)">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="EnviarPruebaAsync"
+                   Disabled="@(_enviandoPrueba || !TieneDatosParaPrueba())">
+            @(_enviandoPrueba ? "Enviando..." : "Enviar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando;
+    private bool _dialogPrueba;
+    private bool _enviandoPrueba;
+
+    /* ─── Datos ─── */
+    private List<ConfigEventoDto> _configs = [];
+    private Dictionary<int, string> _etiquetasEvento = [];
+
+    /* ─── Plantillas ─── */
+    private int _plantillaTipoEvento = 4; // 4 = FacturaGenerada
+    private CanalNotificacion _plantillaCanal = CanalNotificacion.Email;
+    private PlantillaNotificacion? _plantillaActual;
+
+    /* ─── Prueba evento ─── */
+    private int _eventoParaPrueba;
+    private ConfigEventoDto? _configPrueba;       // canales activos del evento en prueba
+    private string _emailPrueba    = string.Empty;
+    private string _telefonoPrueba = string.Empty;
+
+    /* ─── Meta WhatsApp ─── */
+    private string _metaPhoneNumberId  = string.Empty;
+    private string _metaAccessToken    = string.Empty;
+    private bool   _guardandoMeta;
+    private string _telefonoPruebaMeta = string.Empty;
+    private bool   _enviandoPruebaMeta;
+    private InputType _tipoTokenMeta   = InputType.Password;
+    private string _iconoTokenMeta     = Icons.Material.Filled.VisibilityOff;
+
+    /* ─── SMTP ─── */
+    private string _smtpHost = string.Empty;
+    private int _smtpPuerto = 587;
+    private string _smtpUsuario = string.Empty;
+    private string _smtpClave = string.Empty;
+    private string _smtpNombreRemitente = string.Empty;
+    private bool _smtpSsl = true;
+    private bool _guardandoSmtp;
+    private string _emailPruebaSmtp = string.Empty;
+    private bool _enviandoPruebaSmtp;
+    private InputType _tipoClaveSmtp = InputType.Password;
+    private string _iconoClaveSmtp = Icons.Material.Filled.VisibilityOff;
+
+    /* ─── Placeholders disponibles ─── */
+    private readonly string[] _placeholders =
+    [
+        "{{NombreNino}}", "{{NombrePadre}}", "{{Hora}}", "{{Monto}}",
+        "{{FechaVencimiento}}", "{{NombreGuarderia}}", "{{NumeroFactura}}"
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarConfigsAsync();
+        await CargarSmtpAsync();
+        await CargarMetaAsync();
+    }
+
+    /// <summary>Carga la configuracion de canales por evento desde la base de datos.</summary>
+    private async Task CargarConfigsAsync()
+    {
+        _cargando = true;
+        try
+        {
+            // Cargar catálogo de eventos desde la BD (tabla TiposEvento)
+            var tiposEvento = await Db.TiposEvento
+                .OrderBy(t => t.Id)
+                .ToListAsync();
+
+            _etiquetasEvento = tiposEvento.ToDictionary(t => (int)t.Id, t => t.Descripcion);
+
+            var dbConfigs = await Db.ConfiguracionesNotificacion.ToListAsync();
+
+            // Generar una fila por cada tipo de evento registrado en la BD
+            _configs = tiposEvento
+                .Select(te =>
+                {
+                    var db = dbConfigs.FirstOrDefault(c => c.TipoEvento == te.Id);
+                    return new ConfigEventoDto
+                    {
+                        Id             = db?.Id ?? 0,
+                        TipoEvento     = (int)te.Id,
+                        CanalDashboard = db?.CanalDashboard ?? true,
+                        CanalEmail     = db?.CanalEmail ?? true,
+                        CanalWhatsApp  = db?.CanalWhatsApp ?? false
+                    };
+                })
+                .ToList();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Guarda o actualiza la configuracion de canales para un evento.</summary>
+    private async Task GuardarConfigAsync(ConfigEventoDto dto)
+    {
+        try
+        {
+            if (dto.Id == 0)
+            {
+                Db.ConfiguracionesNotificacion.Add(new ConfiguracionNotificacion
+                {
+                    TipoEvento     = dto.TipoEvento,
+                    CanalDashboard = dto.CanalDashboard,
+                    CanalEmail     = dto.CanalEmail,
+                    CanalWhatsApp  = dto.CanalWhatsApp
+                });
+            }
+            else
+            {
+                var config = await Db.ConfiguracionesNotificacion.FindAsync(dto.Id);
+                if (config is not null)
+                {
+                    config.CanalDashboard = dto.CanalDashboard;
+                    config.CanalEmail     = dto.CanalEmail;
+                    config.CanalWhatsApp  = dto.CanalWhatsApp;
+                }
+            }
+
+            await Db.SaveChangesAsync();
+
+            // Auditoría: registrar qué canales quedaron activos para este evento
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+            var etiqueta = ObtenerEtiquetaEvento(dto.TipoEvento);
+            var estadoCanales = $"Dashboard={( dto.CanalDashboard ? "Sí" : "No")}, Email={(dto.CanalEmail ? "Sí" : "No")}, WhatsApp={(dto.CanalWhatsApp ? "Sí" : "No")}";
+            await Auditoria.RegistrarAsync(
+                "Editar", "ConfiguracionNotificacion", dto.Id == 0 ? null : dto.Id,
+                $"Canales del evento '{etiqueta}': {estadoCanales}",
+                adminId);
+
+            Snackbar.Add("Configuracion guardada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Carga la plantilla del tipo de evento y canal seleccionados.</summary>
+    private async Task CargarPlantillaAsync()
+    {
+        _plantillaActual = await Db.PlantillasNotificacion
+            .FirstOrDefaultAsync(p => p.TipoEvento == _plantillaTipoEvento && p.Canal == _plantillaCanal);
+
+        // Si no existe, crear una vacia para permitir la edicion
+        _plantillaActual ??= new PlantillaNotificacion
+        {
+            TipoEvento = _plantillaTipoEvento,
+            Canal      = _plantillaCanal,
+            Asunto     = string.Empty,
+            Cuerpo     = string.Empty
+        };
+    }
+
+    /// <summary>Guarda o actualiza la plantilla actual.</summary>
+    private async Task GuardarPlantillaAsync()
+    {
+        if (_plantillaActual is null) return;
+
+        _guardando = true;
+        try
+        {
+            var esNueva = _plantillaActual.Id == 0;
+            if (esNueva)
+                Db.PlantillasNotificacion.Add(_plantillaActual);
+
+            await Db.SaveChangesAsync();
+
+            // Auditoría: registrar qué plantilla se creó o actualizó
+            var adminIdP = await CurrentUser.GetUsuarioIdAsync();
+            var etiquetaP = ObtenerEtiquetaEvento(_plantillaActual.TipoEvento);
+            var canalP = _plantillaActual.Canal.ToString();
+            var accionP = esNueva ? "Crear" : "Editar";
+            await Auditoria.RegistrarAsync(
+                accionP, "PlantillaNotificacion", _plantillaActual.Id,
+                $"Plantilla {accionP.ToLower()}da: Evento='{etiquetaP}', Canal={canalP}, Asunto='{_plantillaActual.Asunto}'",
+                adminIdP);
+
+            Snackbar.Add("Plantilla guardada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>Inserta el placeholder en el cuerpo de la plantilla activa.</summary>
+    private void InsertarPlaceholder(string placeholder)
+    {
+        if (_plantillaActual is null) return;
+        _plantillaActual.Cuerpo += placeholder;
+    }
+
+    /// <summary>Abre el diálogo de prueba con los canales activos del evento seleccionado.</summary>
+    private void AbrirPrueba(int evento)
+    {
+        _eventoParaPrueba = evento;
+        _configPrueba     = _configs.FirstOrDefault(c => c.TipoEvento == evento);
+        _emailPrueba      = string.Empty;
+        _telefonoPrueba   = string.Empty;
+        _dialogPrueba     = true;
+    }
+
+    /// <summary>
+    /// Determina si hay suficiente información para enviar la prueba.
+    /// El botón "Enviar" se habilita cuando:
+    ///   - Dashboard activo (siempre válido, no requiere dato de contacto), O
+    ///   - Email activo y se escribió un email, O
+    ///   - WhatsApp activo y se escribió un teléfono.
+    /// </summary>
+    private bool TieneDatosParaPrueba()
+    {
+        if (_configPrueba is null) return false;
+        if (_configPrueba.CanalDashboard) return true;
+        if (_configPrueba.CanalEmail    && !string.IsNullOrWhiteSpace(_emailPrueba))    return true;
+        if (_configPrueba.CanalWhatsApp && !string.IsNullOrWhiteSpace(_telefonoPrueba)) return true;
+        return false;
+    }
+
+    /// <summary>Envía la notificación de prueba a los canales activos del evento.</summary>
+    private async Task EnviarPruebaAsync()
+    {
+        if (!TieneDatosParaPrueba()) return;
+
+        _enviandoPrueba = true;
+        try
+        {
+            // Pasar null en el canal para el que no haya dato — el dispatcher lo omite
+            await Dispatcher.EnviarPruebaAsync(
+                _eventoParaPrueba,
+                _configPrueba!.CanalEmail    ? _emailPrueba    : null,
+                _configPrueba!.CanalWhatsApp ? _telefonoPrueba : null);
+
+            Snackbar.Add("Notificacion de prueba enviada.", Severity.Success);
+            _dialogPrueba = false;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviandoPrueba = false;
+        }
+    }
+
+    /// <summary>Retorna la descripción del evento desde la tabla TiposEvento de la BD.</summary>
+    private string ObtenerEtiquetaEvento(int evento) =>
+        _etiquetasEvento.TryGetValue(evento, out var desc) ? desc : evento.ToString();
+
+    /* ─── SMTP ─── */
+
+    /// <summary>Carga los valores SMTP actuales desde ConfiguracionSistema.</summary>
+    private async Task CargarSmtpAsync()
+    {
+        try
+        {
+                var configs = await Db.Configuraciones
+                .Where(c => c.Grupo == "Email")
+                .Select(c => new { c.Clave, c.Valor })
+                .ToListAsync();
+
+            var dic = configs.ToDictionary(c => c.Clave, c => c.Valor);
+
+            _smtpHost            = dic.GetValueOrDefault("Email.Smtp.Host", string.Empty);
+            _smtpPuerto          = int.TryParse(dic.GetValueOrDefault("Email.Smtp.Puerto", "587"), out var p) ? p : 587;
+            _smtpUsuario         = dic.GetValueOrDefault("Email.Smtp.Usuario", string.Empty);
+            _smtpClave           = dic.GetValueOrDefault("Email.Smtp.Clave", string.Empty);
+            _smtpNombreRemitente = dic.GetValueOrDefault("Email.Smtp.RemitenteNombre", "Creceré");
+            _smtpSsl             = !string.Equals(dic.GetValueOrDefault("Email.Smtp.Ssl", "true"), "false", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar SMTP: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Guarda o actualiza los parámetros SMTP en ConfiguracionSistema.</summary>
+    private async Task GuardarSmtpAsync()
+    {
+        _guardandoSmtp = true;
+        try
+        {
+            var parametros = new Dictionary<string, string>
+            {
+                ["Email.Smtp.Host"]            = _smtpHost.Trim(),
+                ["Email.Smtp.Puerto"]          = _smtpPuerto.ToString(),
+                ["Email.Smtp.Usuario"]         = _smtpUsuario.Trim(),
+                ["Email.Smtp.Clave"]           = _smtpClave,
+                ["Email.Smtp.RemitenteNombre"] = _smtpNombreRemitente.Trim(),
+                ["Email.Smtp.Ssl"]             = _smtpSsl ? "true" : "false"
+            };
+
+            foreach (var (clave, valor) in parametros)
+            {
+                var config = await Db.Configuraciones.FirstOrDefaultAsync(c => c.Clave == clave);
+                if (config is null)
+                {
+                    Db.Configuraciones.Add(new GuarderiaWeb.Models.Entities.ConfiguracionSistema
+                    {
+                        Clave              = clave,
+                        Valor              = valor,
+                        Descripcion        = clave,
+                        Tipo               = clave == "Email.Smtp.Puerto" ? TipoCampo.Entero
+                                           : clave == "Email.Smtp.Ssl"    ? TipoCampo.Booleano
+                                           : TipoCampo.Texto,
+                        Grupo              = "Email",
+                        EsSecreto          = clave == "Email.Smtp.Clave",
+                        FechaActualizacion = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    config.Valor = valor;
+                }
+            }
+
+            await Db.SaveChangesAsync();
+            ConfigService.InvalidarCache();
+
+            // Auditoría: registrar cambio de SMTP sin exponer la contraseña
+            var adminIdSmtp = await CurrentUser.GetUsuarioIdAsync();
+            await Auditoria.RegistrarAsync(
+                "Editar", "ConfiguracionSistema", null,
+                $"SMTP actualizado: Host='{_smtpHost.Trim()}', Puerto={_smtpPuerto}, " +
+                $"Usuario='{_smtpUsuario.Trim()}', SSL={(_smtpSsl ? "Sí" : "No")}, " +
+                $"Remitente='{_smtpNombreRemitente.Trim()}'",
+                adminIdSmtp);
+
+            Snackbar.Add("Configuración SMTP guardada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardandoSmtp = false;
+        }
+    }
+
+    /// <summary>
+    /// Envía un correo de prueba usando los valores actuales del formulario,
+    /// sin depender del caché — así refleja lo que el admin acaba de escribir.
+    /// </summary>
+    private async Task EnviarPruebaSmtpAsync()
+    {
+        _enviandoPruebaSmtp = true;
+        try
+        {
+            await EmailChannel.EnviarPruebaAsync(
+                _emailPruebaSmtp.Trim(),
+                _smtpHost.Trim(),
+                _smtpPuerto,
+                _smtpUsuario.Trim(),
+                _smtpClave,
+                string.IsNullOrWhiteSpace(_smtpNombreRemitente) ? "Creceré" : _smtpNombreRemitente.Trim(),
+                _smtpSsl);
+
+            Snackbar.Add($"Correo de prueba enviado a {_emailPruebaSmtp}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al enviar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviandoPruebaSmtp = false;
+        }
+    }
+
+    /* ─── Meta WhatsApp ─── */
+
+    /// <summary>Carga las credenciales de Meta desde la tabla Configuraciones.</summary>
+    private async Task CargarMetaAsync()
+    {
+        try
+        {
+            var configs = await Db.Configuraciones
+                .Where(c => c.Grupo == "Notificaciones" &&
+                            (c.Clave == "Notificaciones.Meta.PhoneNumberId" ||
+                             c.Clave == "Notificaciones.Meta.AccessToken"))
+                .Select(c => new { c.Clave, c.Valor })
+                .ToListAsync();
+
+            var dic = configs.ToDictionary(c => c.Clave, c => c.Valor);
+            _metaPhoneNumberId = dic.GetValueOrDefault("Notificaciones.Meta.PhoneNumberId", string.Empty);
+            _metaAccessToken   = dic.GetValueOrDefault("Notificaciones.Meta.AccessToken",   string.Empty);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar configuración WhatsApp: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Guarda las credenciales de Meta en la tabla Configuraciones.</summary>
+    private async Task GuardarMetaAsync()
+    {
+        _guardandoMeta = true;
+        try
+        {
+            var parametros = new Dictionary<string, string>
+            {
+                ["Notificaciones.Meta.PhoneNumberId"] = _metaPhoneNumberId.Trim(),
+                ["Notificaciones.Meta.AccessToken"]   = _metaAccessToken.Trim()
+            };
+
+            foreach (var (clave, valor) in parametros)
+            {
+                var config = await Db.Configuraciones.FirstOrDefaultAsync(c => c.Clave == clave);
+                if (config is null)
+                {
+                    Db.Configuraciones.Add(new GuarderiaWeb.Models.Entities.ConfiguracionSistema
+                    {
+                        Clave              = clave,
+                        Valor              = valor,
+                        Descripcion        = clave,
+                        Tipo               = TipoCampo.Texto,
+                        Grupo              = "Notificaciones",
+                        EsSecreto          = clave == "Notificaciones.Meta.AccessToken",
+                        FechaActualizacion = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    config.Valor = valor;
+                }
+            }
+
+            await Db.SaveChangesAsync();
+            ConfigService.InvalidarCache();
+
+            // Auditoría: registrar cambio de Meta sin exponer el token
+            var adminIdMeta = await CurrentUser.GetUsuarioIdAsync();
+            await Auditoria.RegistrarAsync(
+                "Editar", "ConfiguracionSistema", null,
+                $"WhatsApp (Meta) actualizado: PhoneNumberId='{_metaPhoneNumberId.Trim()}', " +
+                $"AccessToken={(string.IsNullOrWhiteSpace(_metaAccessToken) ? "(vacío)" : "(actualizado)")}",
+                adminIdMeta);
+
+            Snackbar.Add("Configuración WhatsApp guardada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardandoMeta = false;
+        }
+    }
+
+    /// <summary>
+    /// Envía un WhatsApp de prueba usando las credenciales del formulario actual
+    /// (sin esperar a que se guarden en BD — útil para verificar antes de guardar).
+    /// </summary>
+    /// <summary>
+    /// Envía el template "hello_world" de Meta para verificar conectividad.
+    /// Guarda las credenciales primero para asegurarse de que el caché está actualizado.
+    /// </summary>
+    private async Task EnviarPruebaMetaAsync()
+    {
+        _enviandoPruebaMeta = true;
+        try
+        {
+            // Guardar primero para que el caché de configuración tenga los valores actuales
+            await GuardarMetaAsync();
+
+            // Usar el template "hello_world" aprobado por Meta en todas las cuentas.
+            // Es el único template que funciona siempre sin aprobación adicional.
+            await WhatsAppChannel.EnviarPruebaHelloWorldAsync(_telefonoPruebaMeta.Trim());
+
+            Snackbar.Add($"✅ Template 'hello_world' enviado a {_telefonoPruebaMeta}. Revisa WhatsApp.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _enviandoPruebaMeta = false;
+        }
+    }
+
+    private void ToggleTokenMeta()
+    {
+        if (_tipoTokenMeta == InputType.Password)
+        {
+            _tipoTokenMeta  = InputType.Text;
+            _iconoTokenMeta = Icons.Material.Filled.Visibility;
+        }
+        else
+        {
+            _tipoTokenMeta  = InputType.Password;
+            _iconoTokenMeta = Icons.Material.Filled.VisibilityOff;
+        }
+    }
+
+    private void ToggleClaveSmtp()
+    {
+        if (_tipoClaveSmtp == InputType.Password)
+        {
+            _tipoClaveSmtp  = InputType.Text;
+            _iconoClaveSmtp = Icons.Material.Filled.Visibility;
+        }
+        else
+        {
+            _tipoClaveSmtp  = InputType.Password;
+            _iconoClaveSmtp = Icons.Material.Filled.VisibilityOff;
+        }
+    }
+
+    /* ─── DTO del componente ─── */
+
+    private class ConfigEventoDto
+    {
+        public int Id { get; set; }
+        public int TipoEvento { get; set; }
+        public bool CanalDashboard { get; set; }
+        public bool CanalEmail { get; set; }
+        public bool CanalWhatsApp { get; set; }
+    }
+}

@@ -1,0 +1,474 @@
+@page "/admin/ninos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject IDialogService DialogService
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Gestión de Niños — Administrador</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">Niños registrados</MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               Href="/admin/ninos/nuevo">
+        Registrar niño
+    </MudButton>
+</MudStack>
+
+@* Filtros de búsqueda *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-2">
+        <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_busqueda"
+                              Label="Buscar por nombre o apellido"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              DebounceInterval="300"
+                              OnDebounceIntervalElapsed="FiltrarNinos"
+                              FullWidth="true" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="_grupoFiltro"
+                           Label="Filtrar por grupo"
+                           Variant="Variant.Outlined"
+                           Clearable="true"
+                           FullWidth="true">
+                    @foreach (var g in _grupos)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)g.Id)">@g.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="_estadoFiltro"
+                           Label="Estado"
+                           Variant="Variant.Outlined"
+                           Clearable="true"
+                           FullWidth="true">
+                    <MudSelectItem T="bool?" Value="@((bool?)true)">Activos</MudSelectItem>
+                    <MudSelectItem T="bool?" Value="@((bool?)false)">Inactivos</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.FilterAltOff"
+                           OnClick="LimpiarFiltros"
+                           FullWidth="true">
+                    Limpiar
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando niños..." />
+}
+else
+{
+    @* Tabla de niños *@
+    <MudDataGrid T="NinoFilaDto"
+                 Items="@_niosFiltrados"
+                 SortMode="SortMode.Multiple"
+                 Filterable="false"
+                 Hover="true"
+                 Striped="true"
+                 Dense="true"
+                 Loading="_cargando">
+
+        <Columns>
+            <PropertyColumn Property="x => x.NombreCompleto" Title="Nombre completo" Sortable="true" />
+            <PropertyColumn Property="x => x.EdadMeses" Title="Edad (meses)" Sortable="true" />
+            <PropertyColumn Property="x => x.NombreGrupo" Title="Grupo" Sortable="true" />
+            <PropertyColumn Property="x => x.NombreTanda" Title="Tanda actual" Sortable="true" />
+            <PropertyColumn Property="x => x.NombrePadre" Title="Padre/Madre" Sortable="true" />
+            <PropertyColumn Property="x => x.FechaInscripcion" Title="Inscrito" Format="dd/MM/yyyy" Sortable="true" />
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@(context.Item.Activo ? Color.Success : Color.Default)"
+                             Size="Size.Small">
+                        @(context.Item.Activo ? "Activo" : "Inactivo")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Acciones" CellStyle="text-align: right;">
+                <CellTemplate>
+                    <MudTooltip Text="Ver detalle">
+                        <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => NavManager.NavigateTo($"/admin/ninos/{context.Item.Id}"))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Editar información">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                       Size="Size.Small"
+                                       Color="Color.Warning"
+                                       OnClick="@(() => NavManager.NavigateTo($"/admin/ninos/{context.Item.Id}?editar=1"))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Cambiar grupo">
+                        <MudIconButton Icon="@Icons.Material.Filled.Group"
+                                       Size="Size.Small"
+                                       Color="Color.Info"
+                                       OnClick="@(() => AbrirDialogoCambioGrupo(context.Item))" />
+                    </MudTooltip>
+                    <MudTooltip Text="@(context.Item.Activo ? "Dar de baja" : "Reactivar")">
+                        <MudIconButton Icon="@(context.Item.Activo ? Icons.Material.Filled.PersonOff : Icons.Material.Filled.PersonAdd)"
+                                       Size="Size.Small"
+                                       Color="@(context.Item.Activo ? Color.Error : Color.Success)"
+                                       Disabled="_toggling"
+                                       OnClick="@(() => ToggleEstado(context.Item))" />
+                    </MudTooltip>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="NinoFilaDto" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+
+        <NoRecordsContent>
+            <MudText Typo="Typo.body1" Class="mud-text-secondary pa-4">
+                No se encontraron niños con los filtros aplicados.
+            </MudText>
+        </NoRecordsContent>
+    </MudDataGrid>
+}
+
+@* Diálogo para cambio manual de grupo *@
+<MudDialog @bind-Visible="_dialogoGrupoVisible">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Group" Class="me-2" />
+            Cambiar grupo — @_ninoSeleccionado?.NombreCompleto
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+            El grupo asignado automáticamente es por edad. Al cambiarlo manualmente, quedará fijo
+            hasta que lo restaure o el niño cambie de rango de edad.
+        </MudText>
+        <MudSelect @bind-Value="_grupoNuevoId"
+                   Label="Nuevo grupo"
+                   Variant="Variant.Outlined"
+                   FullWidth="true">
+            @foreach (var g in _grupos)
+            {
+                <MudSelectItem Value="@g.Id">@g.Nombre (@g.EdadMin-@g.EdadMax meses)</MudSelectItem>
+            }
+        </MudSelect>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogoGrupoVisible = false)" Variant="Variant.Text">Cancelar</MudButton>
+        <MudButton OnClick="GuardarCambioGrupo"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="_guardandoGrupo">
+            @if (_guardandoGrupo)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+            }
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private string? _busqueda;
+    private int? _grupoFiltro;
+    private bool? _estadoFiltro = true; // Por defecto mostrar activos
+
+    /* ─── Datos ─── */
+    private List<NinoFilaDto> _ninos = [];
+    private List<NinoFilaDto> _niosFiltrados = [];
+    private List<GrupoResumenDto> _grupos = [];
+
+    /* ─── Diálogo cambio de grupo ─── */
+    private bool _dialogoGrupoVisible = false;
+    private bool _guardandoGrupo = false;
+    private bool _toggling = false;
+    private NinoFilaDto? _ninoSeleccionado;
+    private int _grupoNuevoId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>Carga los grupos disponibles y los niños con sus datos relacionados.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        try
+        {
+            var hoy = DateTime.Today;
+
+            // ── 1. Grupos (OrderBy antes de Select para evitar CTE) ──────────────
+            _grupos = await Db.Grupos
+                .OrderBy(g => g.EdadMinMeses)
+                .Select(g => new GrupoResumenDto
+                {
+                    Id = g.Id,
+                    Nombre = g.Nombre,
+                    EdadMin = g.EdadMinMeses,
+                    EdadMax = g.EdadMaxMeses
+                })
+                .ToListAsync();
+
+            // ── 2. Ninos — solo columnas propias, sin navegación ─────────────────
+            var ninos = await Db.Ninos
+                .Select(n => new
+                {
+                    n.Id,
+                    n.Nombre,
+                    n.Apellido,
+                    n.FechaNacimiento,
+                    n.GrupoId,
+                    n.PadreId,
+                    n.FechaInscripcion,
+                    n.Activo
+                })
+                .ToListAsync();
+
+            // ── 3. Diccionario id→nombre de los grupos ya cargados ───────────────
+            var grupoDic = _grupos.ToDictionary(g => g.Id, g => g.Nombre);
+
+            // ── 4. Padres + Usuarios — sin filtro (pequeño volumen, join en memoria) ─
+            // EF Core 9 genera CTEs al usar Contains(); cargar todo evita ese problema.
+            var padres = await Db.Padres
+                .Select(p => new { p.Id, p.UsuarioId })
+                .ToListAsync();
+
+            var usuarios = await Db.Usuarios
+                .Select(u => new { u.Id, u.Nombre, u.Apellido })
+                .ToDictionaryAsync(u => u.Id);
+
+            // padreId → "Nombre Apellido"
+            var padreNombreDic = padres.ToDictionary(
+                p => p.Id,
+                p => usuarios.TryGetValue(p.UsuarioId, out var u)
+                    ? u.Nombre + " " + u.Apellido
+                    : "Sin padre");
+
+            // ── 5. Inscripciones del mes + Tandas — filtro por mes/año es seguro ──
+            var inscripciones = await Db.Inscripciones
+                .Where(i => i.Mes == hoy.Month && i.Anio == hoy.Year && i.Activo)
+                .Select(i => new { i.NinoId, i.TandaId })
+                .ToListAsync();
+
+            var tandaDic = await Db.Tandas
+                .Select(t => new { t.Id, t.Nombre })
+                .ToDictionaryAsync(t => t.Id);
+
+            var tandaPorNino = inscripciones.ToDictionary(
+                i => i.NinoId,
+                i => tandaDic.TryGetValue(i.TandaId, out var ta) ? ta.Nombre : "Sin tanda");
+
+            // ── 6. Construir DTOs completamente en memoria ───────────────────────
+            _ninos = ninos.Select(n =>
+            {
+                var meses = ((hoy.Year - n.FechaNacimiento.Year) * 12)
+                          + (hoy.Month - n.FechaNacimiento.Month);
+
+                return new NinoFilaDto
+                {
+                    Id = n.Id,
+                    NombreCompleto = n.Nombre + " " + n.Apellido,
+                    EdadMeses = meses,
+                    NombreGrupo = n.GrupoId.HasValue && grupoDic.TryGetValue(n.GrupoId.Value, out var g) ? g : "Sin grupo",
+                    GrupoId = n.GrupoId,
+                    NombrePadre = padreNombreDic.TryGetValue(n.PadreId, out var pn) ? pn : "Sin padre",
+                    FechaInscripcion = n.FechaInscripcion,
+                    Activo = n.Activo,
+                    NombreTanda = tandaPorNino.TryGetValue(n.Id, out var t) ? t : "Sin tanda"
+                };
+            }).ToList();
+
+            FiltrarNinos();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar los datos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Aplica los filtros de búsqueda activos sobre la lista local.</summary>
+    private void FiltrarNinos()
+    {
+        _niosFiltrados = _ninos.Where(n =>
+        {
+            // Filtro de texto
+            if (!string.IsNullOrWhiteSpace(_busqueda) &&
+                !n.NombreCompleto.Contains(_busqueda, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // Filtro por grupo
+            if (_grupoFiltro.HasValue && n.GrupoId != _grupoFiltro.Value)
+                return false;
+
+            // Filtro por estado
+            if (_estadoFiltro.HasValue && n.Activo != _estadoFiltro.Value)
+                return false;
+
+            return true;
+        }).ToList();
+    }
+
+    /// <summary>Limpia todos los filtros y recarga la lista completa.</summary>
+    private void LimpiarFiltros()
+    {
+        _busqueda = null;
+        _grupoFiltro = null;
+        _estadoFiltro = true;
+        FiltrarNinos();
+    }
+
+    /// <summary>Abre el diálogo de cambio manual de grupo para el niño seleccionado.</summary>
+    private void AbrirDialogoCambioGrupo(NinoFilaDto nino)
+    {
+        _ninoSeleccionado = nino;
+        _grupoNuevoId = nino.GrupoId ?? 0;
+        _dialogoGrupoVisible = true;
+    }
+
+    /// <summary>Guarda el cambio manual de grupo y actualiza la lista en pantalla.</summary>
+    private async Task GuardarCambioGrupo()
+    {
+        if (_ninoSeleccionado is null || _grupoNuevoId == 0) return;
+
+        _guardandoGrupo = true;
+        try
+        {
+            var nino = await Db.Ninos.FindAsync(_ninoSeleccionado.Id);
+            if (nino is null) return;
+
+            var grupoAnteriorId = nino.GrupoId;
+            nino.GrupoId = _grupoNuevoId;
+            nino.GrupoAsignadoManualmente = true;
+            await Db.SaveChangesAsync();
+
+            // Resolver nombres para descripción legible (no IDs)
+            var grupoAnteriorNombre = _grupos.FirstOrDefault(g => g.Id == grupoAnteriorId)?.Nombre ?? $"ID {grupoAnteriorId}";
+            var grupoNuevoNombre    = _grupos.FirstOrDefault(g => g.Id == _grupoNuevoId)?.Nombre ?? $"ID {_grupoNuevoId}";
+
+            var usuarioId = await CurrentUser.GetUsuarioIdAsync();
+            var adminNombre = await Db.Usuarios
+                .Where(u => u.Id == usuarioId)
+                .Select(u => u.Nombre + " " + u.Apellido)
+                .FirstOrDefaultAsync() ?? "";
+            await Auditoria.RegistrarAsync(
+                "Editar", "Nino", nino.Id,
+                $"Grupo: '{grupoAnteriorNombre}' → '{grupoNuevoNombre}'",
+                usuarioId, adminNombre);
+
+            // Actualizar la vista local sin recargar todo
+            var grupo = _grupos.FirstOrDefault(g => g.Id == _grupoNuevoId);
+            _ninoSeleccionado.GrupoId = _grupoNuevoId;
+            _ninoSeleccionado.NombreGrupo = grupo?.Nombre ?? "Grupo actualizado";
+
+            Snackbar.Add("Grupo actualizado correctamente.", Severity.Success);
+            _dialogoGrupoVisible = false;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cambiar el grupo: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardandoGrupo = false;
+        }
+    }
+
+    /// <summary>Activa o desactiva un niño tras confirmación del administrador.</summary>
+    private async Task ToggleEstado(NinoFilaDto nino)
+    {
+        // Confirmar la acción antes de ejecutar
+        var accion = nino.Activo ? "dar de baja" : "reactivar";
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, $"¿{char.ToUpper(accion[0]) + accion[1..]} a {nino.NombreCompleto}?" },
+            { x => x.Mensaje, $"Esta acción {(nino.Activo ? "ocultará al niño del sistema" : "volverá a activar al niño")}. ¿Desea continuar?" },
+            { x => x.TextoBoton, char.ToUpper(accion[0]) + accion[1..] },
+            { x => x.ColorBoton, nino.Activo ? Color.Error : Color.Success }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+
+        if (resultado is { Canceled: false })
+        {
+            _toggling = true;
+            try
+            {
+                var entidad = await Db.Ninos.FindAsync(nino.Id);
+                if (entidad is null) return;
+
+                entidad.Activo = !entidad.Activo;
+                await Db.SaveChangesAsync();
+
+                var uid = await CurrentUser.GetUsuarioIdAsync();
+                var adminNombreToggle = await Db.Usuarios
+                    .Where(u => u.Id == uid)
+                    .Select(u => u.Nombre + " " + u.Apellido)
+                    .FirstOrDefaultAsync() ?? "";
+                await Auditoria.RegistrarAsync(
+                    entidad.Activo ? "Activar" : "Desactivar",
+                    "Nino", entidad.Id,
+                    entidad.Activo
+                        ? $"Niño reactivado por {adminNombreToggle}"
+                        : $"Niño dado de baja por {adminNombreToggle}",
+                    uid, adminNombreToggle);
+
+                nino.Activo = entidad.Activo;
+                FiltrarNinos();
+                Snackbar.Add($"Niño {(entidad.Activo ? "reactivado" : "dado de baja")} correctamente.", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error al cambiar estado: {ex.Message}", Severity.Error);
+            }
+            finally
+            {
+                _toggling = false;
+            }
+        }
+    }
+
+    /* ─── DTOs del componente ─── */
+
+    private class NinoFilaDto
+    {
+        public int Id { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public int EdadMeses { get; set; }
+        public string NombreGrupo { get; set; } = string.Empty;
+        public int? GrupoId { get; set; }
+        public string NombreTanda { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public DateTime FechaInscripcion { get; set; }
+        public bool Activo { get; set; }
+    }
+
+    private class GrupoResumenDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public int EdadMin { get; set; }
+        public int EdadMax { get; set; }
+    }
+}

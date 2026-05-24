@@ -1,0 +1,20 @@
+@* Overlay de carga — muestra un spinner centrado en la pantalla mientras se procesan operaciones *@
+
+@if (Visible)
+{
+    <div class="loading-overlay">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+        @if (!string.IsNullOrEmpty(Mensaje))
+        {
+            <MudText Class="mt-3 mud-text-secondary">@Mensaje</MudText>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Controla si el overlay es visible.</summary>
+    [Parameter] public bool Visible { get; set; }
+
+    /// <summary>Texto opcional que aparece debajo del spinner.</summary>
+    [Parameter] public string? Mensaje { get; set; }
+}

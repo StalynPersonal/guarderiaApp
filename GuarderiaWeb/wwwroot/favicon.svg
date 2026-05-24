@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1976d2"/>
+      <stop offset="100%" style="stop-color:#42a5f5"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#ffd54f"/>
+      <stop offset="100%" style="stop-color:#ffb300"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Fondo circular -->
+  <circle cx="32" cy="32" r="32" fill="url(#bg)"/>
+
+  <!-- Estrella de 5 puntas (crecimiento, logro) -->
+  <polygon points="32,8 36.7,22.6 52,22.6 39.6,31.4 44.3,46 32,37.2 19.7,46 24.4,31.4 12,22.6 27.3,22.6"
+           fill="url(#star)" opacity="0.95"/>
+
+  <!-- Silueta de niño pequeño debajo de la estrella -->
+  <!-- Cabeza -->
+  <circle cx="32" cy="51" r="4" fill="white" opacity="0.92"/>
+  <!-- Cuerpo estilizado -->
+  <rect x="28.5" y="55" width="7" height="8" rx="3" fill="white" opacity="0.92"/>
+</svg>

@@ -1,0 +1,134 @@
+@* Componente de subida de archivos con validación de tipo y tamaño.
+   Lee el archivo a bytes inmediatamente al seleccionarlo para evitar que la referencia
+   IBrowserFile se invalide cuando el elemento de input se desmonta del DOM. *@
+
+<MudStack Spacing="2">
+    @if (_archivo != null)
+    {
+        @* Vista previa del archivo seleccionado *@
+        <MudAlert Severity="Severity.Success" Dense="true">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.AttachFile" Size="Size.Small" />
+                <MudText Typo="Typo.body2">@_archivo.Nombre (@FormatearTamanio(_archivo.Bytes.Length))</MudText>
+                <MudSpacer />
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="LimpiarArchivo" />
+            </MudStack>
+        </MudAlert>
+    }
+    else
+    {
+        @* Zona de selección — MudFileUpload solo está en el DOM cuando no hay archivo seleccionado *@
+        <MudFileUpload T="IBrowserFile"
+                       FilesChanged="OnArchivoChanged"
+                       Accept="@Accept"
+                       MaximumFileCount="1"
+                       Disabled="_leyendo">
+            <ActivatorContent>
+                <MudButton HtmlTag="label"
+                           Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@(_leyendo ? null : Icons.Material.Filled.CloudUpload)"
+                           FullWidth="true"
+                           Disabled="_leyendo"
+                           Style="border-style: dashed; padding: 1.5rem;">
+                    @if (_leyendo)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                        <span>Leyendo archivo...</span>
+                    }
+                    else
+                    {
+                        @Label
+                    }
+                </MudButton>
+            </ActivatorContent>
+        </MudFileUpload>
+        <MudText Typo="Typo.caption" Class="mud-text-disabled">
+            Formatos permitidos: @Accept — Tamaño máximo: @FormatearTamanio(TamanioMaxBytes)
+        </MudText>
+    }
+
+    @if (!string.IsNullOrEmpty(_errorValidacion))
+    {
+        <MudAlert Severity="Severity.Error" Dense="true">@_errorValidacion</MudAlert>
+    }
+</MudStack>
+
+@code {
+    /// <summary>Tipos de archivo aceptados, ej: ".pdf,.jpg,.png".</summary>
+    [Parameter] public string Accept { get; set; } = ".pdf,.jpg,.jpeg,.png";
+
+    /// <summary>Tamaño máximo permitido en bytes (default: 5 MB).</summary>
+    [Parameter] public long TamanioMaxBytes { get; set; } = 5 * 1024 * 1024;
+
+    /// <summary>Texto del botón de selección.</summary>
+    [Parameter] public string Label { get; set; } = "Seleccionar archivo o arrastrar aquí";
+
+    /// <summary>
+    /// Callback que recibe el archivo con los bytes ya leídos en memoria.
+    /// Null cuando se limpia la selección.
+    /// </summary>
+    [Parameter] public EventCallback<ArchivoSeleccionadoDto?> OnArchivoSeleccionado { get; set; }
+
+    private ArchivoSeleccionadoDto? _archivo;
+    private string? _errorValidacion;
+    private bool _leyendo;
+
+    /// <summary>
+    /// Lee el archivo a bytes inmediatamente, mientras el input aún está en el DOM.
+    /// Después de este método el MudFileUpload se desmonta — los bytes ya están en memoria.
+    /// </summary>
+    private async Task OnArchivoChanged(IBrowserFile browserFile)
+    {
+        _errorValidacion = null;
+        _leyendo = true;
+
+        try
+        {
+            if (browserFile.Size > TamanioMaxBytes)
+            {
+                _errorValidacion = $"El archivo supera el tamaño máximo de {FormatearTamanio(TamanioMaxBytes)}.";
+                await OnArchivoSeleccionado.InvokeAsync(null);
+                return;
+            }
+
+            // Leer bytes ANTES de cualquier StateHasChanged que desmonte el input
+            using var ms = new MemoryStream();
+            await using var stream = browserFile.OpenReadStream(TamanioMaxBytes);
+            await stream.CopyToAsync(ms);
+
+            _archivo = new ArchivoSeleccionadoDto(
+                browserFile.Name,
+                browserFile.ContentType,
+                ms.ToArray());
+
+            await OnArchivoSeleccionado.InvokeAsync(_archivo);
+        }
+        catch (Exception ex)
+        {
+            _errorValidacion = $"Error al leer el archivo: {ex.Message}";
+            await OnArchivoSeleccionado.InvokeAsync(null);
+        }
+        finally
+        {
+            _leyendo = false;
+        }
+    }
+
+    private async Task LimpiarArchivo()
+    {
+        _archivo = null;
+        _errorValidacion = null;
+        await OnArchivoSeleccionado.InvokeAsync(null);
+    }
+
+    private static string FormatearTamanio(long bytes) => bytes switch
+    {
+        < 1024           => $"{bytes} B",
+        < 1024 * 1024    => $"{bytes / 1024:N0} KB",
+        _                => $"{bytes / (1024.0 * 1024):N1} MB"
+    };
+
+    /// <summary>DTO con los bytes del archivo ya leídos en memoria.</summary>
+    public record ArchivoSeleccionadoDto(string Nombre, string ContentType, byte[] Bytes);
+}

@@ -1,0 +1,257 @@
+@page "/padre/asistencia"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+
+<PageTitle>Asistencia de mi hijo — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Asistencia mensual</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Consulta el historial de asistencia de tus hijos.
+</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4" Style="max-width:700px;">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="int?" @bind-Value="_ninoId" Label="Niño" Variant="Variant.Outlined">
+                    @foreach (var n in _ninos)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)n.Id)">@n.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int" @bind-Value="_mes" Label="Mes" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="1">Enero</MudSelectItem>
+                    <MudSelectItem T="int" Value="2">Febrero</MudSelectItem>
+                    <MudSelectItem T="int" Value="3">Marzo</MudSelectItem>
+                    <MudSelectItem T="int" Value="4">Abril</MudSelectItem>
+                    <MudSelectItem T="int" Value="5">Mayo</MudSelectItem>
+                    <MudSelectItem T="int" Value="6">Junio</MudSelectItem>
+                    <MudSelectItem T="int" Value="7">Julio</MudSelectItem>
+                    <MudSelectItem T="int" Value="8">Agosto</MudSelectItem>
+                    <MudSelectItem T="int" Value="9">Septiembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="10">Octubre</MudSelectItem>
+                    <MudSelectItem T="int" Value="11">Noviembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="12">Diciembre</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField @bind-Value="_anio" Label="Año" Min="2020" Max="2099" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    Ver
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando asistencia..." />
+}
+else if (_generado)
+{
+    @* ── Resumen ─────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4" Style="max-width:700px;">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #2e7d32;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Días presentes</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Success">
+                        @_dias.Count(d => d.Estado == EstadoAsistencia.Presente)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Ausencias</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">
+                        @_dias.Count(d => d.Estado == EstadoAsistencia.Ausente)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #f57f17;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Tardanzas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">
+                        @_dias.Count(d => d.Estado == EstadoAsistencia.TardanzaEntrada)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left:4px solid #1565c0;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Salidas tempranas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Info">
+                        @_dias.Count(d => d.Estado == EstadoAsistencia.SalidaTemprana)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* ── Calendario visual ───────────────────────────────────────────────── *@
+    <MudCard Style="max-width:700px;" Elevation="2">
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">@NombreMes(_mes) @_anio</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            @* Encabezado días de la semana *@
+            <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px;">
+                @foreach (var dia in new[]{"Lu","Ma","Mi","Ju","Vi","Sa","Do"})
+                {
+                    <div style="text-align:center;font-size:12px;font-weight:600;color:#888;">@dia</div>
+                }
+            </div>
+
+            @* Celdas del mes *@
+            <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;">
+                @* Espacios vacíos antes del día 1 *@
+                @for (int i = 0; i < _offsetInicio; i++)
+                {
+                    <div></div>
+                }
+                @for (int d = 1; d <= DateTime.DaysInMonth(_anio, _mes); d++)
+                {
+                    var fecha = new DateOnly(_anio, _mes, d);
+                    var esFinSemana = fecha.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                    var reg = _dias.FirstOrDefault(x => x.Fecha == fecha);
+                    var (bg, color, titulo) = EstiloDia(reg?.Estado, esFinSemana);
+
+                    <div title="@titulo — @fecha.ToString("dd/MM/yyyy")"
+                         style="aspect-ratio:1;border-radius:8px;display:flex;align-items:center;
+                                justify-content:center;font-size:13px;font-weight:600;
+                                background:@bg;color:@color;">
+                        @d
+                    </div>
+                }
+            </div>
+
+            @* Leyenda *@
+            <MudStack Row="true" Spacing="3" Class="mt-4" Wrap="Wrap.Wrap">
+                @foreach (var (fondo, letra, etiqueta) in _leyenda)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:@fondo;"></div>
+                        <MudText Typo="Typo.caption">@etiqueta</MudText>
+                    </MudStack>
+                }
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    private int _mes  = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+    private int? _ninoId;
+    private bool _cargando;
+    private bool _generado;
+    private int _offsetInicio;  // columnas vacías antes del día 1
+
+    private List<(int Id, string Nombre)> _ninos = [];
+    private List<DiaDto> _dias = [];
+
+    private static readonly (string, string, string)[] _leyenda =
+    [
+        ("#c8e6c9", "#1b5e20", "Presente"),
+        ("#ffcdd2", "#b71c1c", "Ausente"),
+        ("#fff9c4", "#f57f17", "Tardanza"),
+        ("#e3f2fd", "#0d47a1", "Salida temprana"),
+        ("#eeeeee", "#555",    "Sin registro"),
+        ("#f5f5f5", "#bbb",    "Fin de semana")
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var padreId = await CurrentUser.GetPadreIdAsync();
+
+        var rows = await Db.Ninos
+            .Where(n => n.PadreId == padreId && n.Activo)
+            .OrderBy(n => n.Nombre)
+            .Select(n => new { n.Id, Nombre = n.Nombre + " " + n.Apellido })
+            .ToListAsync();
+
+        _ninos = rows.Select(r => (r.Id, r.Nombre)).ToList();
+
+        if (_ninos.Count > 0)
+        {
+            _ninoId = _ninos[0].Id;
+            await Generar();
+        }
+    }
+
+    /// <summary>Carga los registros de asistencia del niño en el mes seleccionado.</summary>
+    private async Task Generar()
+    {
+        if (_ninoId is null) return;
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            var ninoIdVal = _ninoId.Value;
+            _dias = await Db.Asistencias
+                .Where(a => a.NinoId == ninoIdVal
+                         && a.Fecha.Year == _anio
+                         && a.Fecha.Month == _mes)
+                .Select(a => new DiaDto { Fecha = a.Fecha, Estado = a.Estado })
+                .ToListAsync();
+
+            // Calcular offset de columna para el día 1 (lunes=0 … domingo=6)
+            var primerDia = new DateOnly(_anio, _mes, 1).DayOfWeek;
+            _offsetInicio = primerDia == DayOfWeek.Sunday ? 6 : (int)primerDia - 1;
+
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static (string bg, string color, string titulo) EstiloDia(
+        EstadoAsistencia? estado, bool esFinSemana)
+    {
+        if (esFinSemana) return ("#f5f5f5", "#bbb", "Fin de semana");
+        return estado switch
+        {
+            EstadoAsistencia.Presente        => ("#c8e6c9", "#1b5e20", "Presente"),
+            EstadoAsistencia.Ausente         => ("#ffcdd2", "#b71c1c", "Ausente"),
+            EstadoAsistencia.TardanzaEntrada => ("#fff9c4", "#f57f17", "Tardanza"),
+            EstadoAsistencia.SalidaTemprana  => ("#e3f2fd", "#0d47a1", "Salida temprana"),
+            _                                => ("#eeeeee", "#555",    "Sin registro")
+        };
+    }
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => m.ToString()
+    };
+
+    private class DiaDto
+    {
+        public DateOnly Fecha { get; set; }
+        public EstadoAsistencia Estado { get; set; }
+    }
+}

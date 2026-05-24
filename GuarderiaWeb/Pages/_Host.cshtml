@@ -1,0 +1,44 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Web
+@namespace GuarderiaWeb.Pages
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="~/" />
+
+    <!-- Roboto auto-hospedada (sin CDN externo) -->
+    <link href="css/fonts.css" rel="stylesheet" />
+    <!-- MudBlazor — Material Design para Blazor Server -->
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <!-- Estilos personalizados del sistema (complementan MudBlazor) -->
+    <link href="css/site.css" rel="stylesheet" />
+    <link href="GuarderiaWeb.styles.css" rel="stylesheet" />
+
+    <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
+    <link rel="alternate icon" type="image/png" href="favicon.png"/>
+    <component type="typeof(HeadOutlet)" render-mode="Server" />
+</head>
+<body>
+    <component type="typeof(App)" render-mode="Server" />
+
+    <!-- Mensaje de error de reconexión Blazor -->
+    <div id="blazor-error-ui" class="alert alert-danger position-fixed bottom-0 start-50 translate-middle-x mb-3 shadow" style="z-index:9999; display:none; width:auto; max-width:500px;">
+        <span>Ocurrió un error. Por favor recargue la página.</span>
+        <a href="" class="btn btn-sm btn-outline-danger ms-2 reload">Recargar</a>
+        <button type="button" class="btn-close ms-2 dismiss" aria-label="Cerrar"></button>
+    </div>
+
+    <!-- MudBlazor JS -->
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <!-- SignalR auto-hospedado (sin CDN externo) -->
+    <script src="js/signalr.min.js"></script>
+    <!-- Scripts personalizados -->
+    <script src="js/funcionesCustom.js"></script>
+    <!-- Blazor Server -->
+    <script src="_framework/blazor.server.js"></script>
+</body>
+</html>

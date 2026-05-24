@@ -1,0 +1,342 @@
+@page "/admin/padres"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@using GuarderiaWeb.Models.Enums
+@inject ApplicationDbContext Db
+@inject IAuthService AuthService
+@inject NavigationManager NavManager
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject INotificacionDispatcher NotificacionDispatcher
+
+<PageTitle>Gestión de Padres — Administrador</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Padres registrados</MudText>
+
+@* Filtros *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-2">
+        <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+            <MudItem xs="12" sm="5">
+                <MudTextField @bind-Value="_busqueda"
+                              Label="Buscar por nombre o correo"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              DebounceInterval="300"
+                              OnDebounceIntervalElapsed="Filtrar"
+                              FullWidth="true" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="_estadoFiltro"
+                           Label="Estado de verificación"
+                           Variant="Variant.Outlined"
+                           Clearable="true"
+                           FullWidth="true">
+                    <MudSelectItem T="EstadoVerificacionPadre?" Value="@((EstadoVerificacionPadre?)EstadoVerificacionPadre.Pendiente)">
+                        Pendiente (sin verificar email)
+                    </MudSelectItem>
+                    <MudSelectItem T="EstadoVerificacionPadre?" Value="@((EstadoVerificacionPadre?)EstadoVerificacionPadre.EmailVerificado)">
+                        Email verificado
+                    </MudSelectItem>
+                    <MudSelectItem T="EstadoVerificacionPadre?" Value="@((EstadoVerificacionPadre?)EstadoVerificacionPadre.Verificado)">
+                        Verificado por admin
+                    </MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.FilterAltOff"
+                           OnClick="LimpiarFiltros"
+                           FullWidth="true">
+                    Limpiar
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando padres..." />
+}
+else
+{
+    <MudDataGrid T="PadreFilaDto"
+                 Items="@_filtrados"
+                 SortMode="SortMode.Multiple"
+                 Hover="true"
+                 Striped="true"
+                 Dense="true">
+
+        <Columns>
+            <PropertyColumn Property="x => x.NombreCompleto" Title="Nombre" Sortable="true" />
+            <PropertyColumn Property="x => x.Email" Title="Correo" Sortable="true" />
+            <PropertyColumn Property="x => x.Telefono" Title="Teléfono" Sortable="false" />
+            <PropertyColumn Property="x => x.CantidadNinos" Title="Niños" Sortable="true" />
+            <PropertyColumn Property="x => x.FechaRegistro" Title="Registrado" Format="dd/MM/yyyy" Sortable="true" />
+            <TemplateColumn Title="Estado" Sortable="false">
+                <CellTemplate>
+                    @{
+                        var (color, icono, texto) = context.Item.EstadoVerificacion switch
+                        {
+                            EstadoVerificacionPadre.Verificado     => (Color.Success, Icons.Material.Filled.VerifiedUser, "Verificado"),
+                            EstadoVerificacionPadre.EmailVerificado => (Color.Info,    Icons.Material.Filled.MarkEmailRead, "Email verificado"),
+                            _                                       => (Color.Warning, Icons.Material.Filled.Schedule,      "Pendiente")
+                        };
+                    }
+                    <MudChip T="string" Color="@color" Size="Size.Small" Icon="@icono">@texto</MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Acciones" CellStyle="text-align: right; white-space: nowrap;">
+                <CellTemplate>
+                    @* Verificar — solo si el email ya fue verificado y aún no está aprobado *@
+                    @if (context.Item.EstadoVerificacion == EstadoVerificacionPadre.EmailVerificado)
+                    {
+                        <MudTooltip Text="Aprobar cuenta">
+                            <MudIconButton Icon="@Icons.Material.Filled.VerifiedUser"
+                                           Size="Size.Small"
+                                           Color="Color.Success"
+                                           OnClick="@(() => VerificarPadre(context.Item))" />
+                        </MudTooltip>
+                    }
+
+                    @* Enviar link de reset de contraseña *@
+                    <MudTooltip Text="Enviar reset de contraseña por correo">
+                        <MudIconButton Icon="@Icons.Material.Filled.LockReset"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       Disabled="_procesando"
+                                       OnClick="@(() => EnviarResetPassword(context.Item))" />
+                    </MudTooltip>
+
+                    @* Activar / Desactivar *@
+                    <MudTooltip Text="@(context.Item.Activo ? "Desactivar" : "Activar")">
+                        <MudIconButton Icon="@(context.Item.Activo ? Icons.Material.Filled.PersonOff : Icons.Material.Filled.PersonAdd)"
+                                       Size="Size.Small"
+                                       Color="@(context.Item.Activo ? Color.Error : Color.Success)"
+                                       OnClick="@(() => ToggleActivo(context.Item))" />
+                    </MudTooltip>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="PadreFilaDto" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+
+        <NoRecordsContent>
+            <MudText Typo="Typo.body1" Class="mud-text-secondary pa-4">
+                No se encontraron padres con los filtros aplicados.
+            </MudText>
+        </NoRecordsContent>
+    </MudDataGrid>
+}
+
+@code {
+    private bool _cargando = true;
+    private bool _procesando = false;
+    private string? _busqueda;
+    private EstadoVerificacionPadre? _estadoFiltro;
+
+    private List<PadreFilaDto> _padres = [];
+    private List<PadreFilaDto> _filtrados = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>Carga todos los padres con su información de perfil y cantidad de niños.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        try
+        {
+            // Queries separadas para evitar CTEs en EF Core 9
+            var padres = await Db.Padres
+                .Select(p => new
+                {
+                    p.Id, p.UsuarioId, p.Telefono,
+                    p.EstadoVerificacion, p.FechaVerificacion
+                })
+                .ToListAsync();
+
+            // Carga todos los usuarios con rol Padre y filtra en memoria (evita Contains → CTE)
+            var todosUsuarios = await Db.Usuarios
+                .Where(u => u.Rol == Models.Enums.RolUsuario.Padre)
+                .Select(u => new { u.Id, u.Nombre, u.Apellido, u.Email, u.FechaCreacion, u.Activo })
+                .ToListAsync();
+            var usuarioDic = todosUsuarios.ToDictionary(u => u.Id);
+
+            // Conteo de niños activos agrupado por padre, sin filtrar con lista (evita CTE)
+            var ninoCounts = await Db.Ninos
+                .Where(n => n.Activo)
+                .GroupBy(n => n.PadreId)
+                .Select(g => new { PadreId = g.Key, Total = g.Count() })
+                .ToListAsync();
+            var ninoCountDic = ninoCounts.ToDictionary(x => x.PadreId, x => x.Total);
+
+            _padres = padres
+                .Where(p => usuarioDic.ContainsKey(p.UsuarioId))
+                .Select(p =>
+                {
+                    var u = usuarioDic[p.UsuarioId];
+                    return new PadreFilaDto
+                    {
+                        UsuarioId          = p.UsuarioId,
+                        PadreId            = p.Id,
+                        NombreCompleto     = u.Nombre + " " + u.Apellido,
+                        Email              = u.Email,
+                        Telefono           = string.IsNullOrWhiteSpace(p.Telefono) ? "—" : p.Telefono,
+                        CantidadNinos      = ninoCountDic.GetValueOrDefault(p.Id),
+                        FechaRegistro      = DateOnly.FromDateTime(u.FechaCreacion),
+                        EstadoVerificacion = p.EstadoVerificacion,
+                        Activo             = u.Activo
+                    };
+                })
+                .OrderByDescending(p => p.FechaRegistro)
+                .ToList();
+
+            Filtrar();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar datos: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Filtra la lista en memoria según los criterios activos.</summary>
+    private void Filtrar()
+    {
+        _filtrados = _padres.Where(p =>
+        {
+            if (!string.IsNullOrWhiteSpace(_busqueda) &&
+                !p.NombreCompleto.Contains(_busqueda, StringComparison.OrdinalIgnoreCase) &&
+                !p.Email.Contains(_busqueda, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (_estadoFiltro.HasValue && p.EstadoVerificacion != _estadoFiltro.Value)
+                return false;
+
+            return true;
+        }).ToList();
+    }
+
+    /// <summary>Limpia los filtros activos.</summary>
+    private void LimpiarFiltros()
+    {
+        _busqueda = null;
+        _estadoFiltro = null;
+        Filtrar();
+    }
+
+    /// <summary>Aprueba la cuenta del padre (estado → Verificado) y lo notifica.</summary>
+    private async Task VerificarPadre(PadreFilaDto padre)
+    {
+        try
+        {
+            var entidad = await Db.Padres.FindAsync(padre.PadreId);
+            if (entidad is null) return;
+
+            entidad.EstadoVerificacion = EstadoVerificacionPadre.Verificado;
+            entidad.FechaVerificacion  = DateTime.UtcNow;
+            await Db.SaveChangesAsync();
+
+            padre.EstadoVerificacion = EstadoVerificacionPadre.Verificado;
+            Filtrar();
+            Snackbar.Add($"Cuenta de {padre.NombreCompleto} aprobada.", Severity.Success);
+
+            // Notificar al padre por todos los canales activos
+            await NotificacionDispatcher.EnviarAsync(
+                11, // 11 = PadreVerificado
+                padre.UsuarioId,
+                new Dictionary<string, string>
+                {
+                    ["NombrePadre"] = padre.NombreCompleto.Split(' ')[0]
+                });
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al verificar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Genera un token de reset y envía un correo al padre con el enlace para cambiar su contraseña.</summary>
+    private async Task EnviarResetPassword(PadreFilaDto padre)
+    {
+        _procesando = true;
+        try
+        {
+            var baseUrl = $"{NavManager.BaseUri.TrimEnd('/')}";
+            var (exito, error) = await AuthService.EnviarResetPasswordAsync(padre.UsuarioId, padre.Email, padre.NombreCompleto.Split(' ')[0], baseUrl);
+
+            if (exito)
+                Snackbar.Add($"Correo de reset enviado a {padre.Email}.", Severity.Success);
+            else
+                Snackbar.Add(error ?? "No se pudo enviar el correo.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Activa o desactiva el usuario del padre tras confirmación.</summary>
+    private async Task ToggleActivo(PadreFilaDto padre)
+    {
+        var accion = padre.Activo ? "desactivar" : "activar";
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, $"¿{char.ToUpper(accion[0]) + accion[1..]} a {padre.NombreCompleto}?" },
+            { x => x.Mensaje, $"Esta acción {(padre.Activo ? "impedirá el acceso del padre al sistema" : "restaurará su acceso")}." },
+            { x => x.TextoBoton, char.ToUpper(accion[0]) + accion[1..] },
+            { x => x.ColorBoton, padre.Activo ? Color.Error : Color.Success }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+
+        if (resultado is { Canceled: false })
+        {
+            try
+            {
+                var usuario = await Db.Usuarios.FindAsync(padre.UsuarioId);
+                if (usuario is null) return;
+
+                usuario.Activo = !usuario.Activo;
+                await Db.SaveChangesAsync();
+
+                padre.Activo = usuario.Activo;
+                Filtrar();
+                Snackbar.Add($"Usuario {(usuario.Activo ? "activado" : "desactivado")} correctamente.", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+            }
+        }
+    }
+
+    private class PadreFilaDto
+    {
+        public int UsuarioId { get; set; }
+        public int PadreId { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Telefono { get; set; } = string.Empty;
+        public int CantidadNinos { get; set; }
+        public DateOnly FechaRegistro { get; set; }
+        public EstadoVerificacionPadre EstadoVerificacion { get; set; }
+        public bool Activo { get; set; }
+    }
+}

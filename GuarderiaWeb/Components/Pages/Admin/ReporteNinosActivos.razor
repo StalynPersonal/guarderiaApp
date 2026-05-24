@@ -1,0 +1,214 @@
+@page "/admin/ninos-activos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Niños Activos por Grupo y Tanda — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="fw-bold">Niños activos por grupo y tanda</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">Estado actual de inscripciones activas</MudText>
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Refresh"
+               OnClick="Cargar" Disabled="_cargando">
+        Actualizar
+    </MudButton>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando niños activos..." />
+}
+else
+{
+    @* ── KPIs ───────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total niños activos</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">@_filas.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Grupos con niños</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">
+                        @_filas.Select(f => f.Grupo).Distinct().Count()
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #fd7e14;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Tandas distintas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">
+                        @_filas.Select(f => f.Tanda).Distinct().Count()
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Sin grupo asignado</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">
+                        @_filas.Count(f => f.Grupo == "Sin grupo")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* ── Resumen por grupo ──────────────────────────────────────────────── *@
+    <MudGrid Spacing="3" Class="mb-4">
+        @foreach (var grupo in _filas.GroupBy(f => f.Grupo).OrderBy(g => g.Key))
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <MudCard Elevation="2">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudAvatar Color="Color.Primary" Size="Size.Small">
+                                    <MudIcon Icon="@Icons.Material.Filled.Groups" Size="Size.Small" />
+                                </MudAvatar>
+                                <MudText Typo="Typo.h6">@grupo.Key</MudText>
+                                <MudChip T="string" Color="Color.Primary" Size="Size.Small">@grupo.Count() niños</MudChip>
+                            </MudStack>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        @foreach (var tanda in grupo.GroupBy(n => n.Tanda).OrderBy(t => t.Key))
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween" Class="mb-1">
+                                <MudText Typo="Typo.body2">@tanda.Key</MudText>
+                                <MudChip T="string" Color="Color.Default" Size="Size.Small">@tanda.Count()</MudChip>
+                            </MudStack>
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+
+    @* ── Tabla detalle ──────────────────────────────────────────────────── *@
+    <MudDataGrid T="NinoActivoDto" Items="_filas" Dense="true" Hover="true"
+                 Striped="true" Elevation="2" Filterable="true">
+        <ToolBarContent>
+            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Detalle de niños</MudText>
+        </ToolBarContent>
+        <Columns>
+            <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+            <PropertyColumn Property="x => x.EdadMeses" Title="Edad (meses)" />
+            <PropertyColumn Property="x => x.Grupo" Title="Grupo" />
+            <PropertyColumn Property="x => x.Tanda" Title="Tanda" />
+            <PropertyColumn Property="x => x.NombrePadre" Title="Padre/Madre" />
+        </Columns>
+        <ToolBarContent>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                       StartIcon="@Icons.Material.Filled.Download"
+                       OnClick="ExportarExcel" Class="mt-0">
+                Exportar Excel
+            </MudButton>
+        </ToolBarContent>
+        <PagerContent>
+            <MudDataGridPager T="NinoActivoDto" PageSizeOptions="[25, 50]" />
+        </PagerContent>
+    </MudDataGrid>
+}
+
+@code {
+    private bool _cargando = true;
+    private List<NinoActivoDto> _filas = [];
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    /// <summary>Carga los niños activos con su grupo e inscripción de tanda del mes actual.</summary>
+    private async Task Cargar()
+    {
+        _cargando = true;
+        try
+        {
+            var hoy = DateTime.Today;
+            var rows = await (
+                from n in Db.Ninos
+                join g in Db.Grupos on n.GrupoId equals g.Id into gj
+                from g in gj.DefaultIfEmpty()
+                join p in Db.Padres on n.PadreId equals p.Id
+                join u in Db.Usuarios on p.UsuarioId equals u.Id
+                where n.Activo
+                select new
+                {
+                    n.Id, NombreNino = n.Nombre + " " + n.Apellido,
+                    n.FechaNacimiento,
+                    Grupo = g != null ? g.Nombre : "Sin grupo",
+                    NombrePadre = u.Nombre + " " + u.Apellido
+                }
+            ).ToListAsync();
+
+            // Obtener inscripciones activas del mes actual — JOIN directo para evitar CTE en EF Core 9
+            var inscripciones = await (
+                from i in Db.Inscripciones
+                join n in Db.Ninos on i.NinoId equals n.Id
+                join t in Db.Tandas on i.TandaId equals t.Id
+                where n.Activo && i.Mes == hoy.Month && i.Anio == hoy.Year && i.Activo
+                select new { i.NinoId, TandaNombre = t.Nombre }
+            ).ToDictionaryAsync(x => x.NinoId, x => x.TandaNombre);
+
+            _filas = rows.Select(r => new NinoActivoDto
+            {
+                NombreNino  = r.NombreNino,
+                EdadMeses   = CalculadoraHoras.EdadEnMeses(DateOnly.FromDateTime(r.FechaNacimiento)),
+                Grupo       = r.Grupo,
+                Tanda       = inscripciones.TryGetValue(r.Id, out var t) ? t : "Sin tanda",
+                NombrePadre = r.NombrePadre
+            })
+            .OrderBy(x => x.Grupo)
+            .ThenBy(x => x.Tanda)
+            .ThenBy(x => x.NombreNino)
+            .ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add("Niños Activos");
+            string[] h = ["Niño", "Edad (meses)", "Grupo", "Tanda", "Padre"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#198754"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _filas) { ws.Cell(r,1).Value=f.NombreNino; ws.Cell(r,2).Value=f.EdadMeses; ws.Cell(r,3).Value=f.Grupo; ws.Cell(r,4).Value=f.Tanda; ws.Cell(r,5).Value=f.NombrePadre; r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), "ninos_activos.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private class NinoActivoDto
+    {
+        public string NombreNino { get; set; } = string.Empty;
+        public int EdadMeses { get; set; }
+        public string Grupo { get; set; } = string.Empty;
+        public string Tanda { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+    }
+}

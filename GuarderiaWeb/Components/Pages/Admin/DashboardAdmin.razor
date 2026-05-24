@@ -1,0 +1,551 @@
+@page "/admin"
+@page "/admin/dashboard"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+@inject IConfiguracionService ConfiguracionService
+
+<PageTitle>Dashboard — Administrador</PageTitle>
+
+@* Panel principal del administrador con KPIs, alertas y actividad reciente *@
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Panel de Administración</MudText>
+
+@* Alertas de configuración pendiente *@
+@if (!_smtpConfigurado)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4" Icon="@Icons.Material.Filled.Email">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="w-100">
+            <MudText>
+                <strong>SMTP no configurado.</strong>
+                Los correos de verificación y notificaciones por email no se están enviando.
+            </MudText>
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small"
+                       Href="/admin/configuracion-notificaciones" Style="white-space:nowrap;">
+                Configurar ahora
+            </MudButton>
+        </MudStack>
+    </MudAlert>
+}
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando datos del dashboard..." />
+}
+else
+{
+    @* Fila de KPIs principales *@
+    <MudGrid Spacing="3" Class="mb-4">
+
+        @* Niños presentes hoy *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Niños presentes hoy</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">@_niosPresentesHoy</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">de @_totalNiosActivos activos</MudText>
+                        </div>
+                        <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Large">
+                            <MudIcon Icon="@Icons.Material.Filled.ChildCare" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Ingresos del mes *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Ingresos del mes</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">$@_ingresosDelMes.ToString("N0")</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@_facturasPagadasMes pagadas</MudText>
+                        </div>
+                        <MudAvatar Style="background-color: #28a745;" Variant="Variant.Filled" Size="Size.Large">
+                            <MudIcon Icon="@Icons.Material.Filled.AttachMoney" Style="color: white;" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Facturas pendientes *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Facturas pendientes</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">@_facturasPendientes</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@_facturasVencidas vencidas</MudText>
+                        </div>
+                        <MudAvatar Style="background-color: #ffc107;" Variant="Variant.Filled" Size="Size.Large">
+                            <MudIcon Icon="@Icons.Material.Filled.Receipt" Style="color: white;" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Pagos pendientes de validación *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudCard Class="kpi-card" Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-3">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <div>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Pagos a validar</MudText>
+                            <MudText Typo="Typo.h4" Class="fw-bold mt-1">@_pagosPendientesValidacion</MudText>
+                            <MudLink Href="/admin/pagos" Typo="Typo.caption">Ver todos</MudLink>
+                        </div>
+                        <MudAvatar Color="Color.Error" Variant="Variant.Filled" Size="Size.Large">
+                            <MudIcon Icon="@Icons.Material.Filled.Payments" />
+                        </MudAvatar>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+
+    @* Segunda fila: alertas y padres pendientes *@
+    <MudGrid Spacing="3" Class="mb-4">
+
+        @* Niños no recogidos a tiempo *@
+        @if (_niosNoRecogidos.Any())
+        {
+            <MudItem xs="12" md="6">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" />
+                                <MudText Typo="Typo.h6">Niños no recogidos</MudText>
+                                <MudChip T="string" Color="Color.Warning" Size="Size.Small">@_niosNoRecogidos.Count</MudChip>
+                            </MudStack>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudList T="string" Dense="true">
+                            @foreach (var nino in _niosNoRecogidos)
+                            {
+                                <MudListItem Icon="@Icons.Material.Filled.ChildCare" IconColor="Color.Warning">
+                                    <MudText Typo="Typo.body2">
+                                        <strong>@nino.NombreCompleto</strong> — tanda @nino.NombreTanda finalizó a las @nino.HoraFinTanda
+                                    </MudText>
+                                </MudListItem>
+                            }
+                        </MudList>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+
+        @* Padres pendientes de verificación *@
+        @if (_padresPendientes.Any())
+        {
+            <MudItem xs="12" md="@(_niosNoRecogidos.Any() ? 6 : 12)">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudIcon Icon="@Icons.Material.Filled.PersonAdd" Color="Color.Info" />
+                                <MudText Typo="Typo.h6">Padres pendientes de verificación</MudText>
+                                <MudChip T="string" Color="Color.Info" Size="Size.Small">@_padresPendientes.Count</MudChip>
+                            </MudStack>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        <MudList T="string" Dense="true">
+                            @foreach (var padre in _padresPendientes)
+                            {
+                                <MudListItem>
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                        <div>
+                                            <MudText Typo="Typo.body2"><strong>@padre.NombreCompleto</strong></MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@padre.Email — Registrado @padre.FechaRegistro</MudText>
+                                        </div>
+                                        <MudButton Size="Size.Small"
+                                                   Variant="Variant.Outlined"
+                                                   Color="Color.Success"
+                                                   OnClick="@(() => VerificarPadre(padre.Id))">
+                                            Verificar
+                                        </MudButton>
+                                    </MudStack>
+                                </MudListItem>
+                            }
+                        </MudList>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Href="/admin/padres" Variant="Variant.Text" Color="Color.Primary">
+                            Ver todos los padres
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+
+    </MudGrid>
+
+    @* Tercera fila: asistencia por tanda y facturas vencidas *@
+    <MudGrid Spacing="3">
+
+        @* Asistencia de hoy por tanda *@
+        <MudItem xs="12" md="6">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@Icons.Material.Filled.Schedule" Color="Color.Primary" />
+                            <MudText Typo="Typo.h6">Asistencia por tanda — hoy</MudText>
+                        </MudStack>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent Class="pt-0">
+                    @if (_asistenciaPorTanda.Any())
+                    {
+                        @foreach (var tanda in _asistenciaPorTanda)
+                        {
+                            <div class="mb-3">
+                                <MudStack Row="true" Justify="Justify.SpaceBetween" Class="mb-1">
+                                    <MudText Typo="Typo.body2"><strong>@tanda.NombreTanda</strong></MudText>
+                                    <MudText Typo="Typo.body2">@tanda.Presentes/@tanda.Total</MudText>
+                                </MudStack>
+                                @* Barra de progreso de asistencia *@
+                                <MudProgressLinear Color="Color.Primary"
+                                                   Value="@(tanda.Total > 0 ? (double)tanda.Presentes / tanda.Total * 100 : 0)"
+                                                   Rounded="true"
+                                                   Size="Size.Medium" />
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No hay tandas registradas.</MudText>
+                    }
+                </MudCardContent>
+                <MudCardActions>
+                    <MudButton Href="/admin/asistencia" Variant="Variant.Text" Color="Color.Primary">
+                        Ver reporte completo
+                    </MudButton>
+                </MudCardActions>
+            </MudCard>
+        </MudItem>
+
+        @* Facturas próximas a vencer o vencidas *@
+        <MudItem xs="12" md="6">
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Error" />
+                            <MudText Typo="Typo.h6">Facturas vencidas o próximas a vencer</MudText>
+                        </MudStack>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent Class="pt-0">
+                    @if (_facturasAlerta.Any())
+                    {
+                        <MudList T="string" Dense="true">
+                            @foreach (var f in _facturasAlerta.Take(8))
+                            {
+                                <MudListItem>
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                        <div>
+                                            <MudText Typo="Typo.body2"><strong>@f.NombrePadre</strong></MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                @f.NumeroComprobante — $@f.Total.ToString("N2")
+                                            </MudText>
+                                        </div>
+                                        <MudChip T="string"
+                                                 Color="@(f.EsVencida ? Color.Error : Color.Warning)"
+                                                 Size="Size.Small">
+                                            @(f.EsVencida ? "Vencida" : $"Vence {f.FechaVencimiento:dd/MM}")
+                                        </MudChip>
+                                    </MudStack>
+                                </MudListItem>
+                            }
+                        </MudList>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Success" Dense="true">No hay facturas con alertas.</MudAlert>
+                    }
+                </MudCardContent>
+                <MudCardActions>
+                    <MudButton Href="/admin/morosos" Variant="Variant.Text" Color="Color.Error">
+                        Ver reporte de morosos
+                    </MudButton>
+                </MudCardActions>
+            </MudCard>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    /* ─── Estado de carga ─── */
+    private bool _cargando = true;
+
+    /* ─── Alertas de configuración ─── */
+    private bool _smtpConfigurado = true; // Se asume configurado; se verifica en carga
+
+    /* ─── KPIs ─── */
+    private int _niosPresentesHoy;
+    private int _totalNiosActivos;
+    private decimal _ingresosDelMes;
+    private int _facturasPagadasMes;
+    private int _facturasPendientes;
+    private int _facturasVencidas;
+    private int _pagosPendientesValidacion;
+
+    /* ─── Listas de alertas ─── */
+    private List<NinoAlertaDto> _niosNoRecogidos = [];
+    private List<PadrePendienteDto> _padresPendientes = [];
+    private List<AsistenciaTandaDto> _asistenciaPorTanda = [];
+    private List<FacturaAlertaDto> _facturasAlerta = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>
+    /// Carga todos los datos del dashboard en paralelo para minimizar el tiempo de respuesta.
+    /// </summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        var ahora = DateTime.Now;
+        var mesActual = hoy.Month;
+        var anioActual = hoy.Year;
+
+        try
+        {
+            // DbContext no admite operaciones concurrentes — se ejecutan secuencialmente
+            await CargarKpisAsync(hoy, mesActual, anioActual);
+            await CargarNiosNoRecogidosAsync(hoy, ahora);
+            await CargarPadresPendientesAsync();
+            await CargarAsistenciaPorTandaAsync(hoy);
+            await CargarFacturasAlertaAsync(hoy);
+            await VerificarConfiguracionAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar el dashboard: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Carga los KPIs principales del sistema.</summary>
+    private async Task CargarKpisAsync(DateOnly hoy, int mes, int anio)
+    {
+        // Total de niños activos
+        _totalNiosActivos = await Db.Ninos
+            .CountAsync(n => n.Activo);
+
+        // Niños presentes hoy (check-in registrado, sin check-out aún o con check-out hoy)
+        _niosPresentesHoy = await Db.Asistencias
+            .CountAsync(a => a.Fecha == hoy
+                          && a.Estado == EstadoAsistencia.Presente);
+
+        // Facturas del mes actual
+        var facturasMes = await Db.Facturas
+            .Where(f => f.Mes == mes && f.Anio == anio)
+            .Select(f => new { f.EstadoPago, f.Total })
+            .ToListAsync();
+
+        _facturasPagadasMes = facturasMes.Count(f => f.EstadoPago == EstadoPago.Pagada);
+        _ingresosDelMes = facturasMes
+            .Where(f => f.EstadoPago == EstadoPago.Pagada)
+            .Sum(f => f.Total);
+
+        _facturasPendientes = await Db.Facturas
+            .CountAsync(f => f.EstadoPago == EstadoPago.Pendiente);
+
+        _facturasVencidas = await Db.Facturas
+            .CountAsync(f => f.EstadoPago == EstadoPago.Vencida);
+
+        // Pagos subidos por padres que no han sido validados aún
+        _pagosPendientesValidacion = await Db.Pagos
+            .CountAsync(p => p.ValidadoPorAdminId == null && !p.Rechazado);
+    }
+
+    /// <summary>Carga niños cuya tanda terminó y aún no han hecho check-out.</summary>
+    private async Task CargarNiosNoRecogidosAsync(DateOnly hoy, DateTime ahora)
+    {
+        // Margen de 30 minutos después de fin de tanda para activar la alerta
+        var margenMinutos = 30;
+
+        _niosNoRecogidos = await Db.Asistencias
+            .Include(a => a.Nino)
+            .Include(a => a.Tanda)
+            .Where(a => a.Fecha == hoy
+                     && a.Estado == EstadoAsistencia.Presente
+                     && a.HoraSalida == null
+                     && a.Tanda != null)
+            .ToListAsync()
+            .ContinueWith(t => t.Result
+                .Where(a =>
+                {
+                    // Verificar si ya pasaron 30 min desde el fin de la tanda
+                    var finTanda = hoy.ToDateTime(a.Tanda!.HoraSalida);
+                    return ahora > finTanda.AddMinutes(margenMinutos);
+                })
+                .Select(a => new NinoAlertaDto
+                {
+                    NombreCompleto = $"{a.Nino.Nombre} {a.Nino.Apellido}",
+                    NombreTanda = a.Tanda!.Nombre,
+                    HoraFinTanda = a.Tanda.HoraSalida.ToString("HH:mm")
+                })
+                .ToList());
+    }
+
+    /// <summary>Carga padres que se han registrado pero aún no fueron verificados por el admin.</summary>
+    private async Task CargarPadresPendientesAsync()
+    {
+        _padresPendientes = await Db.Padres
+            .Include(p => p.Usuario)
+            .Where(p => p.FechaVerificacion == null && p.Usuario.Activo)
+            .OrderBy(p => p.Usuario.FechaCreacion)
+            .Select(p => new PadrePendienteDto
+            {
+                Id = p.UsuarioId,
+                NombreCompleto = p.Usuario.Nombre + " " + p.Usuario.Apellido,
+                Email = p.Usuario.Email,
+                FechaRegistro = p.Usuario.FechaCreacion.ToString("dd/MM/yyyy HH:mm")
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>Carga el resumen de asistencia por tanda del día de hoy.</summary>
+    private async Task CargarAsistenciaPorTandaAsync(DateOnly hoy)
+    {
+        // Niños inscritos por tanda con su asistencia de hoy
+        _asistenciaPorTanda = await Db.Tandas
+            .Where(t => t.Activo)
+            .Select(t => new AsistenciaTandaDto
+            {
+                NombreTanda = t.Nombre,
+                // Total de niños con inscripción activa en esta tanda
+                Total = Db.Inscripciones
+                    .Count(i => i.TandaId == t.Id
+                             && i.Mes == hoy.Month
+                             && i.Anio == hoy.Year
+                             && i.Activo),
+                // Niños que ya hicieron check-in hoy
+                Presentes = Db.Asistencias
+                    .Count(a => a.TandaId == t.Id
+                             && a.Fecha == hoy
+                             && a.Estado == EstadoAsistencia.Presente)
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>Carga facturas vencidas y próximas a vencer en los próximos 3 días.</summary>
+    private async Task CargarFacturasAlertaAsync(DateOnly hoy)
+    {
+        var fechaHoy = hoy.ToDateTime(TimeOnly.MinValue);
+        var fechaLimite = fechaHoy.AddDays(3);
+
+        _facturasAlerta = await Db.Facturas
+            .Include(f => f.Padre)
+                .ThenInclude(p => p.Usuario)
+            .Where(f => (f.EstadoPago == EstadoPago.Pendiente || f.EstadoPago == EstadoPago.Vencida)
+                     && f.FechaVencimiento <= fechaLimite)
+            .OrderBy(f => f.FechaVencimiento)
+            .Select(f => new FacturaAlertaDto
+            {
+                NumeroComprobante = f.NumeroComprobante,
+                NombrePadre = f.Padre.Usuario.Nombre + " " + f.Padre.Usuario.Apellido,
+                Total = f.Total,
+                FechaVencimiento = DateOnly.FromDateTime(f.FechaVencimiento),
+                EsVencida = f.EstadoPago == EstadoPago.Vencida || f.FechaVencimiento < fechaHoy
+            })
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// Verifica si el SMTP está configurado para mostrar una alerta en el dashboard.
+    /// Se considera configurado si Host, Usuario y Clave tienen valor.
+    /// </summary>
+    private async Task VerificarConfiguracionAsync()
+    {
+        var host    = await ConfiguracionService.GetAsync("Email.Smtp.Host");
+        var usuario = await ConfiguracionService.GetAsync("Email.Smtp.Usuario");
+        var clave   = await ConfiguracionService.GetAsync("Email.Smtp.Clave");
+
+        _smtpConfigurado = !string.IsNullOrWhiteSpace(host)
+                        && !string.IsNullOrWhiteSpace(usuario)
+                        && !string.IsNullOrWhiteSpace(clave);
+    }
+
+    /// <summary>Verifica a un padre manualmente desde el dashboard.</summary>
+    private async Task VerificarPadre(int usuarioId)
+    {
+        try
+        {
+            var padre = await Db.Padres.FirstOrDefaultAsync(p => p.UsuarioId == usuarioId);
+            if (padre is null) return;
+
+            padre.FechaVerificacion = DateTime.UtcNow;
+
+            // Registrar quién verificó (el admin actual)
+            // Aquí se podría obtener el ID del admin del ClaimsPrincipal si se inyecta IHttpContextAccessor
+            await Db.SaveChangesAsync();
+
+            Snackbar.Add("Padre verificado correctamente.", Severity.Success);
+            await CargarPadresPendientesAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al verificar padre: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /* ─── DTOs internos del componente ─── */
+
+    /// <summary>Datos mínimos de un niño que no ha sido recogido a tiempo.</summary>
+    private class NinoAlertaDto
+    {
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public string HoraFinTanda { get; set; } = string.Empty;
+    }
+
+    /// <summary>Datos mínimos de un padre pendiente de verificación.</summary>
+    private class PadrePendienteDto
+    {
+        public int Id { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string FechaRegistro { get; set; } = string.Empty;
+    }
+
+    /// <summary>Resumen de asistencia por tanda para el día.</summary>
+    private class AsistenciaTandaDto
+    {
+        public string NombreTanda { get; set; } = string.Empty;
+        public int Total { get; set; }
+        public int Presentes { get; set; }
+    }
+
+    /// <summary>Datos de factura con alerta de vencimiento.</summary>
+    private class FacturaAlertaDto
+    {
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public DateOnly FechaVencimiento { get; set; }
+        public bool EsVencida { get; set; }
+    }
+}

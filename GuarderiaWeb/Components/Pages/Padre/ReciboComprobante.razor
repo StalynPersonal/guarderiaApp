@@ -1,0 +1,371 @@
+@page "/padre/recibo/{PagoId:int}"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<style>
+    /* ── Estilos de impresión: solo muestra el documento ────────────────── */
+    @@media print {
+        .no-print { display: none !important; }
+        body > * { visibility: hidden; }
+        .invoice-paper, .invoice-paper * { visibility: visible; }
+        .invoice-paper {
+            position: absolute;
+            left: 0; top: 0;
+            width: 100%;
+            box-shadow: none !important;
+            border: none !important;
+            padding: 24px !important;
+        }
+    }
+
+    /* ── Papel del documento ─────────────────────────────────────────────── */
+    .invoice-paper {
+        background: #fff;
+        border: 1px solid #e0e0e0;
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,.08);
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 36px 40px;
+        font-size: 13px;
+        color: #333;
+        line-height: 1.5;
+    }
+
+    /* ── Encabezado — color verde para recibos ───────────────────────────── */
+    .inv-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding-bottom: 18px;
+        border-bottom: 2px solid #2e7d32;
+        margin-bottom: 20px;
+    }
+    .inv-company { font-size: 18px; font-weight: 700; color: #2e7d32; margin-bottom: 4px; }
+    .inv-company-sub { font-size: 12px; color: #666; line-height: 1.6; }
+    .inv-num-block { text-align: right; }
+    .inv-doc-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #888; }
+    .inv-doc-number { font-size: 26px; font-weight: 700; color: #2e7d32; line-height: 1.1; }
+    .inv-ncf { font-family: 'Courier New', monospace; font-size: 12px; color: #555; }
+
+    /* ── Estado ─────────────────────────────────────────────────────────── */
+    .inv-status {
+        display: inline-block;
+        padding: 3px 14px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+    .inv-status-ok     { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+    .inv-status-reject { background: #fce4ec; color: #b71c1c; border: 1px solid #ef9a9a; }
+    .inv-status-pend   { background: #fff8e1; color: #e65100; border: 1px solid #ffcc80; }
+
+    /* ── Sección de partes ───────────────────────────────────────────────── */
+    .inv-parties {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .inv-party-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: #888;
+        margin-bottom: 4px;
+    }
+    .inv-party-name { font-weight: 600; font-size: 14px; }
+    .inv-dates td { padding: 2px 0; font-size: 12px; }
+    .inv-dates td:first-child { color: #888; padding-right: 12px; white-space: nowrap; }
+    .inv-dates td:last-child { font-weight: 500; }
+
+    /* ── Títulos de sección ──────────────────────────────────────────────── */
+    .inv-section-title {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: #888;
+        padding: 6px 0 4px;
+        border-bottom: 1px solid #eee;
+        margin: 16px 0 8px;
+    }
+
+    /* ── Tabla de datos ──────────────────────────────────────────────────── */
+    .inv-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-bottom: 4px;
+    }
+    .inv-table th {
+        background: #f5f7fa;
+        padding: 8px 12px;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #555;
+        border-bottom: 1px solid #ddd;
+    }
+    .inv-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f2f2f2;
+        vertical-align: top;
+    }
+    .inv-table td:first-child { color: #888; width: 40%; font-size: 12px; }
+    .inv-table td:last-child { font-weight: 500; }
+
+    /* ── Caja monto ──────────────────────────────────────────────────────── */
+    .inv-amount-box {
+        background: #f1f8e9;
+        border: 1px solid #c5e1a5;
+        border-radius: 4px;
+        padding: 14px 20px;
+        text-align: center;
+        margin: 16px 0;
+    }
+    .inv-amount-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #558b2f; }
+    .inv-amount-value { font-size: 32px; font-weight: 700; color: #2e7d32; }
+</style>
+
+<PageTitle>Recibo de pago @_vm?.NumeroPago — Guardería</PageTitle>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando recibo..." />
+}
+else if (_vm is null)
+{
+    <MudAlert Severity="Severity.Error">Recibo no encontrado o no tienes acceso.</MudAlert>
+}
+else
+{
+    @* ── Barra de acciones — oculta al imprimir ──────────────────────────── *@
+    <div class="no-print">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <MudButton Variant="Variant.Text"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="@(() => NavManager.NavigateTo($"/padre/factura/{_vm.FacturaId}"))">
+                Volver a factura @_vm.NumeroFactura
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Print"
+                       OnClick="Imprimir">
+                Imprimir
+            </MudButton>
+        </MudStack>
+    </div>
+
+    @* ── Documento recibo ────────────────────────────────────────────────── *@
+    <div class="invoice-paper">
+
+        @* Encabezado: guardería ← → número de recibo *@
+        <div class="inv-header">
+            <div>
+                <div class="inv-company">@_vm.NombreGuarderia</div>
+                <div class="inv-company-sub">
+                    @if (!string.IsNullOrWhiteSpace(_vm.RNCGuarderia))
+                    {
+                        <span>RNC: @_vm.RNCGuarderia<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_vm.DireccionGuarderia))
+                    {
+                        <span>@_vm.DireccionGuarderia<br /></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_vm.TelefonoGuarderia))
+                    {
+                        <span>Tel: @_vm.TelefonoGuarderia</span>
+                    }
+                </div>
+            </div>
+            <div class="inv-num-block">
+                <div class="inv-doc-label">Recibo de pago</div>
+                <div class="inv-doc-number">@_vm.NumeroPago</div>
+                @{
+                    var statusClass = _vm.Aprobado ? "ok" : (_vm.Rechazado ? "reject" : "pend");
+                    var statusText  = _vm.Aprobado ? "Aprobado" : (_vm.Rechazado ? "Rechazado" : "Pendiente");
+                }
+                <span class="inv-status inv-status-@statusClass">@statusText</span>
+            </div>
+        </div>
+
+        @* Partes: cliente ← → datos factura *@
+        <div class="inv-parties">
+            <div>
+                <div class="inv-party-label">Pagado por</div>
+                <div class="inv-party-name">@_vm.NombrePadre</div>
+            </div>
+            <div>
+                <table class="inv-dates">
+                    <tr><td>Factura</td><td><strong>@_vm.NumeroFactura</strong></td></tr>
+                    <tr><td>NCF Factura</td><td style="font-family:monospace;font-size:12px;">@_vm.NCFFactura</td></tr>
+                    <tr><td>Niño</td><td>@_vm.NombreNino</td></tr>
+                    <tr><td>Período</td><td>@_vm.Periodo</td></tr>
+                </table>
+            </div>
+        </div>
+
+        @* Monto destacado *@
+        <div class="inv-amount-box">
+            <div class="inv-amount-label">Monto pagado</div>
+            <div class="inv-amount-value">$@_vm.Monto.ToString("N2")</div>
+        </div>
+
+        @* Detalles del pago *@
+        <div class="inv-section-title">Detalles del pago</div>
+        <table class="inv-table">
+            <tr>
+                <td>Método de pago</td>
+                <td>@_vm.MetodoPago</td>
+            </tr>
+            @if (!string.IsNullOrWhiteSpace(_vm.Referencia))
+            {
+                <tr>
+                    <td>Referencia bancaria</td>
+                    <td>@_vm.Referencia</td>
+                </tr>
+            }
+            <tr>
+                <td>Fecha del pago</td>
+                <td>@_vm.FechaPago.ToString("dd/MM/yyyy HH:mm")</td>
+            </tr>
+            @if (_vm.Aprobado && _vm.FechaValidacion.HasValue)
+            {
+                <tr>
+                    <td>Fecha de aprobación</td>
+                    <td>@_vm.FechaValidacion.Value.ToString("dd/MM/yyyy HH:mm")</td>
+                </tr>
+                <tr>
+                    <td>Aprobado por</td>
+                    <td>@_vm.ValidadoPor</td>
+                </tr>
+            }
+            @if (_vm.Rechazado && !string.IsNullOrWhiteSpace(_vm.MotivoRechazo))
+            {
+                <tr>
+                    <td>Motivo de rechazo</td>
+                    <td style="color:#b71c1c;"><strong>@_vm.MotivoRechazo</strong></td>
+                </tr>
+            }
+        </table>
+
+    </div>
+}
+
+@code {
+    /// <summary>ID del pago pasado como parámetro de ruta.</summary>
+    [Parameter] public int PagoId { get; set; }
+
+    private bool _cargando = true;
+    private PagoReciboVm? _vm;
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var padreId = await CurrentUser.GetPadreIdAsync();
+
+            // Verificar que el pago corresponde a una factura del padre autenticado
+            _vm = await Db.Pagos
+                .Where(p => p.Id == PagoId && p.Factura.PadreId == padreId)
+                .Select(p => new PagoReciboVm
+                {
+                    NumeroPago      = p.NumeroPago,
+                    NumeroFactura   = p.Factura.NumeroFactura,
+                    NCFFactura      = p.Factura.NumeroComprobante,
+                    FacturaId       = p.FacturaId,
+                    NombreNino      = p.Factura.Nino.Nombre + " " + p.Factura.Nino.Apellido,
+                    Periodo         = p.Factura.Mes + "/" + p.Factura.Anio,
+                    NombrePadre     = p.Factura.Padre.Usuario.Nombre + " " + p.Factura.Padre.Usuario.Apellido,
+                    NombreGuarderia = "",
+                    Monto           = p.Monto,
+                    MetodoPago      = p.MetodoPago,
+                    Referencia      = p.ReferenciaBancaria,
+                    FechaPago       = p.FechaPago,
+                    Aprobado        = p.ValidadoPorAdminId != null && !p.Rechazado,
+                    Rechazado       = p.Rechazado,
+                    FechaValidacion = p.FechaValidacion,
+                    ValidadoPor     = p.ValidadoPorAdmin != null
+                                        ? p.ValidadoPorAdmin.Nombre + " " + p.ValidadoPorAdmin.Apellido
+                                        : null,
+                    MotivoRechazo   = p.MotivoRechazo
+                })
+                .FirstOrDefaultAsync();
+
+            if (_vm is not null)
+            {
+                // Período legible
+                _vm.Periodo = NombreMes(int.Parse(_vm.Periodo.Split('/')[0])) + " " + _vm.Periodo.Split('/')[1];
+
+                // Datos de la guardería desde configuración
+                var cfgGuarderia = await Db.Configuraciones
+                    .Where(c => c.Clave.StartsWith("Guarderia."))
+                    .Select(c => new { c.Clave, c.Valor })
+                    .ToListAsync();
+
+                var cfg = cfgGuarderia.ToDictionary(x => x.Clave, x => x.Valor);
+                string CfgVal(string key, string fb = "") =>
+                    cfg.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : fb;
+
+                _vm.NombreGuarderia    = CfgVal("Guarderia.Nombre",    "Guardería");
+                _vm.RNCGuarderia       = CfgVal("Guarderia.RNC");
+                _vm.DireccionGuarderia = CfgVal("Guarderia.Direccion");
+                _vm.TelefonoGuarderia  = CfgVal("Guarderia.Telefono");
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar el recibo: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task Imprimir() => await JS.InvokeVoidAsync("window.print");
+
+    private static string NombreMes(int mes) => mes switch
+    {
+        1 => "Enero",    2 => "Febrero",   3 => "Marzo",
+        4 => "Abril",    5 => "Mayo",       6 => "Junio",
+        7 => "Julio",    8 => "Agosto",     9 => "Septiembre",
+        10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => mes.ToString()
+    };
+
+    private class PagoReciboVm
+    {
+        public string NumeroPago { get; set; } = string.Empty;
+        public string NumeroFactura { get; set; } = string.Empty;
+        public string NCFFactura { get; set; } = string.Empty;
+        public int FacturaId { get; set; }
+        public string NombreNino { get; set; } = string.Empty;
+        public string Periodo { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreGuarderia { get; set; } = string.Empty;
+        public string RNCGuarderia { get; set; } = string.Empty;
+        public string DireccionGuarderia { get; set; } = string.Empty;
+        public string TelefonoGuarderia { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public string MetodoPago { get; set; } = string.Empty;
+        public string? Referencia { get; set; }
+        public DateTime FechaPago { get; set; }
+        public bool Aprobado { get; set; }
+        public bool Rechazado { get; set; }
+        public DateTime? FechaValidacion { get; set; }
+        public string? ValidadoPor { get; set; }
+        public string? MotivoRechazo { get; set; }
+    }
+}

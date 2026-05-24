@@ -1,0 +1,287 @@
+is_global = true
+build_property.MudDebugAnalyzer = 
+build_property.MudAllowedAttributePattern = 
+build_property.MudAllowedAttributeList = 
+build_property.TargetFramework = net10.0
+build_property.TargetFramework = net10.0
+build_property.TargetPlatformMinVersion = 
+build_property.TargetPlatformMinVersion = 
+build_property.UsingMicrosoftNETSdkWeb = true
+build_property.UsingMicrosoftNETSdkWeb = true
+build_property.ProjectTypeGuids = 
+build_property.ProjectTypeGuids = 
+build_property.InvariantGlobalization = 
+build_property.InvariantGlobalization = 
+build_property.PlatformNeutralAssembly = 
+build_property.PlatformNeutralAssembly = 
+build_property.EnforceExtendedAnalyzerRules = 
+build_property.EnforceExtendedAnalyzerRules = 
+build_property._SupportedPlatformList = Linux,macOS,Windows
+build_property._SupportedPlatformList = Linux,macOS,Windows
+build_property.TargetFrameworkIdentifier = .NETCoreApp
+build_property.TargetFrameworkVersion = v10.0
+build_property.EntryPointFilePath = 
+build_property.RootNamespace = GuarderiaWeb
+build_property.RootNamespace = GuarderiaWeb
+build_property.ProjectDir = C:\Users\scontreras\Desktop\etica\crecere\guarderia\GuarderiaWeb\
+build_property.EnableComHosting = 
+build_property.EnableGeneratedComInterfaceComImportInterop = 
+build_property.RazorLangVersion = 10.0
+build_property.SupportLocalizedComponentNames = 
+build_property.GenerateRazorMetadataSourceChecksumAttributes = 
+build_property.MSBuildProjectDirectory = C:\Users\scontreras\Desktop\etica\crecere\guarderia\GuarderiaWeb
+build_property._RazorSourceGeneratorDebug = 
+build_property.EffectiveAnalysisLevelStyle = 10.0
+build_property.EnableCodeStyleSeverity = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/App.razor]
+build_metadata.AdditionalFiles.TargetPath = QXBwLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Layout/LoginLayout.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTG9naW5MYXlvdXQucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Account/CambiarContrasena.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBY2NvdW50XENhbWJpYXJDb250cmFzZW5hLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Account/Login.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBY2NvdW50XExvZ2luLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Account/Perfil.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBY2NvdW50XFBlcmZpbC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Account/Register.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBY2NvdW50XFJlZ2lzdGVyLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Account/VerificarEmail.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBY2NvdW50XFZlcmlmaWNhckVtYWlsLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ConfiguracionNotificaciones.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxDb25maWd1cmFjaW9uTm90aWZpY2FjaW9uZXMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ConfiguracionSistema.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxDb25maWd1cmFjaW9uU2lzdGVtYS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ConfigurarTarifas.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxDb25maWd1cmFyVGFyaWZhcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/DashboardAdmin.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxEYXNoYm9hcmRBZG1pbi5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/DetalleFactura.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxEZXRhbGxlRmFjdHVyYS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/DetalleNino.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxEZXRhbGxlTmluby5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/DetalleNotaCredito.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxEZXRhbGxlTm90YUNyZWRpdG8ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/FacturacionMasiva.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxGYWN0dXJhY2lvbk1hc2l2YS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionAlimentos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uQWxpbWVudG9zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionEducadoras.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uRWR1Y2Fkb3Jhcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionFacturas.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uRmFjdHVyYXMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionGrupos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uR3J1cG9zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionNinios.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uTmluaW9zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/GestionPadres.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxHZXN0aW9uUGFkcmVzLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReciboComprobante.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZWNpYm9Db21wcm9iYW50ZS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/RegistrarNinoAdmin.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZWdpc3RyYXJOaW5vQWRtaW4ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteAsistencia.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlQXNpc3RlbmNpYS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteAsistenciaNino.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlQXNpc3RlbmNpYU5pbm8ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteHorasExtra.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlSG9yYXNFeHRyYS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteIngresos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlSW5ncmVzb3MucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteMorosos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlTW9yb3Nvcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteNinosActivos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlTmlub3NBY3Rpdm9zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReporteNotasCredito.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlTm90YXNDcmVkaXRvLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReportePagosMetodo.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlUGFnb3NNZXRvZG8ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReportePagosRechazados.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlUGFnb3NSZWNoYXphZG9zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ReportePagosRecibidos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxSZXBvcnRlUGFnb3NSZWNpYmlkb3MucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/TiposComprobanteFiscal.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxUaXBvc0NvbXByb2JhbnRlRmlzY2FsLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Admin/ValidarPagos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxWYWxpZGFyUGFnb3MucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Educadora/DashboardEducadora.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFZHVjYWRvcmFcRGFzaGJvYXJkRWR1Y2Fkb3JhLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Educadora/RegistrarActividad.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFZHVjYWRvcmFcUmVnaXN0cmFyQWN0aXZpZGFkLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Educadora/TomarAsistencia.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFZHVjYWRvcmFcVG9tYXJBc2lzdGVuY2lhLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/AsistenciaMensual.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxBc2lzdGVuY2lhTWVuc3VhbC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/CheckInOut.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxDaGVja0luT3V0LnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/DashboardPadre.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxEYXNoYm9hcmRQYWRyZS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/DatosFiscales.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxEYXRvc0Zpc2NhbGVzLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/DetalleFactura.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxEZXRhbGxlRmFjdHVyYS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/DetalleNotaCredito.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxEZXRhbGxlTm90YUNyZWRpdG8ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/HistorialPagos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxIaXN0b3JpYWxQYWdvcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/MisFacturas.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxNaXNGYWN0dXJhcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/MisNinos.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxNaXNOaW5vcy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/ReciboComprobante.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxSZWNpYm9Db21wcm9iYW50ZS5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/RegistrarNino.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxSZWdpc3RyYXJOaW5vLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/ReporteDiario.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxSZXBvcnRlRGlhcmlvLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Padre/SubirComprobante.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYWRyZVxTdWJpckNvbXByb2JhbnRlLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Shared/ConfirmDialog.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaGFyZWRcQ29uZmlybURpYWxvZy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Shared/FileUpload.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaGFyZWRcRmlsZVVwbG9hZC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Shared/LoadingSpinner.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaGFyZWRcTG9hZGluZ1NwaW5uZXIucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Shared/Notificaciones.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaGFyZWRcTm90aWZpY2FjaW9uZXMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Components/Pages/Shared/RedirectToLogin.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaGFyZWRcUmVkaXJlY3RUb0xvZ2luLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Pages/Index.razor]
+build_metadata.AdditionalFiles.TargetPath = UGFnZXNcSW5kZXgucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Shared/SurveyPrompt.razor]
+build_metadata.AdditionalFiles.TargetPath = U2hhcmVkXFN1cnZleVByb21wdC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/_Imports.razor]
+build_metadata.AdditionalFiles.TargetPath = X0ltcG9ydHMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Shared/MainLayout.razor]
+build_metadata.AdditionalFiles.TargetPath = U2hhcmVkXE1haW5MYXlvdXQucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = b-wabp3pvzz2
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Shared/NavMenu.razor]
+build_metadata.AdditionalFiles.TargetPath = U2hhcmVkXE5hdk1lbnUucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = b-e7jr1rcnb1
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Pages/Error.cshtml]
+build_metadata.AdditionalFiles.TargetPath = UGFnZXNcRXJyb3IuY3NodG1s
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/scontreras/Desktop/etica/crecere/guarderia/GuarderiaWeb/Pages/_Host.cshtml]
+build_metadata.AdditionalFiles.TargetPath = UGFnZXNcX0hvc3QuY3NodG1s
+build_metadata.AdditionalFiles.CssScope = 

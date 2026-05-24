@@ -1,0 +1,405 @@
+@page "/admin/educadoras"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Educadoras — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">Educadoras</MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.PersonAdd"
+               OnClick="AbrirDialogNueva">
+        Nueva educadora
+    </MudButton>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando educadoras..." />
+}
+else
+{
+    <MudDataGrid T="EducadoraRowDto"
+                 Items="_educadoras"
+                 Filterable="true"
+                 QuickFilter="@_filtroRapido"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2">
+
+        <ToolBarContent>
+            <MudSpacer />
+            <MudTextField @bind-Value="_textoBusqueda"
+                          Placeholder="Buscar educadora..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          IconSize="Size.Medium"
+                          Class="mt-0"
+                          Immediate="true" />
+        </ToolBarContent>
+
+        <Columns>
+            <PropertyColumn Property="x => x.NombreCompleto" Title="Nombre" />
+            <PropertyColumn Property="x => x.Email" Title="Correo" />
+            <PropertyColumn Property="x => x.Telefono" Title="Teléfono" />
+            <TemplateColumn Title="Grupos asignados">
+                <CellTemplate>
+                    @if (context.Item.NombresGrupos.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Sin grupos</MudText>
+                    }
+                    else
+                    {
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            @foreach (var g in context.Item.NombresGrupos)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
+                                    @g
+                                </MudChip>
+                            }
+                        </MudStack>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@(context.Item.Activo ? Color.Success : Color.Default)"
+                             Size="Size.Small">
+                        @(context.Item.Activo ? "Activo" : "Inactivo")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.FechaCreacion" Title="Alta" Format="dd/MM/yyyy" />
+            <TemplateColumn Title="Acciones" Sortable="false" Filterable="false">
+                <CellTemplate>
+                    <MudStack Row="true" Spacing="1">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       Title="Editar datos personales"
+                                       OnClick="@(() => AbrirDialogEditar(context.Item))" />
+                        <MudIconButton Icon="@(context.Item.Activo ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                       Size="Size.Small"
+                                       Color="@(context.Item.Activo ? Color.Error : Color.Success)"
+                                       Title="@(context.Item.Activo ? "Desactivar" : "Activar")"
+                                       Disabled="_toggling"
+                                       OnClick="@(() => ToggleActivo(context.Item))" />
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="EducadoraRowDto" PageSizeOptions="[10, 25, 50]" />
+        </PagerContent>
+
+    </MudDataGrid>
+
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+        Los grupos se asignan desde <strong>Admin → Grupos</strong>. Una educadora puede tener varios grupos asignados.
+    </MudAlert>
+}
+
+@* ── Dialog crear / editar educadora ─────────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogVisible" Options="_dialogOpts">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.School" Class="me-2" />
+            @(_editandoId.HasValue ? "Editar educadora" : "Nueva educadora")
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form" Class="pt-2">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_fNombre"
+                                  Label="Nombre"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_fApellido"
+                                  Label="Apellido"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_fEmail"
+                                  Label="Correo electrónico"
+                                  InputType="InputType.Email"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_fTelefono"
+                                  Label="Teléfono"
+                                  InputType="InputType.Telephone"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  Placeholder="809-555-0000"
+                                  Immediate="true" />
+                </MudItem>
+                @if (!_editandoId.HasValue)
+                {
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_fPassword"
+                                      Label="Contraseña inicial"
+                                      InputType="InputType.Password"
+                                      Required="true"
+                                      RequiredError="Requerido"
+                                      HelperText="Mínimo 8 caracteres"
+                                      Immediate="true" />
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialog">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="GuardarEducadora"
+                   Disabled="_guardando">
+            @(_guardando ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private bool _cargando = true;
+    private bool _dialogVisible;
+    private bool _guardando;
+    private bool _toggling;
+    private string _textoBusqueda = string.Empty;
+    private MudForm? _form;
+
+    private List<EducadoraRowDto> _educadoras = [];
+
+    private int? _editandoId;
+    private string _fNombre = string.Empty;
+    private string _fApellido = string.Empty;
+    private string _fEmail = string.Empty;
+    private string _fTelefono = string.Empty;
+    private string _fPassword = string.Empty;
+
+    private readonly DialogOptions _dialogOpts = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+
+    private Func<EducadoraRowDto, bool> _filtroRapido =>
+        x => string.IsNullOrWhiteSpace(_textoBusqueda)
+          || x.NombreCompleto.Contains(_textoBusqueda, StringComparison.OrdinalIgnoreCase)
+          || x.Email.Contains(_textoBusqueda, StringComparison.OrdinalIgnoreCase)
+          || x.NombresGrupos.Any(g => g.Contains(_textoBusqueda, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync() => await CargarEducadorasAsync();
+
+    /// <summary>Carga educadoras con todos sus grupos asignados.</summary>
+    private async Task CargarEducadorasAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var lista = await Db.Educadoras
+                .Include(e => e.Usuario)
+                .Include(e => e.Grupos)
+                .OrderBy(e => e.Usuario.Apellido)
+                .ToListAsync();
+
+            _educadoras = lista.Select(e => new EducadoraRowDto
+            {
+                EducadoraId    = e.Id,
+                UsuarioId      = e.UsuarioId,
+                NombreCompleto = e.Usuario.Nombre + " " + e.Usuario.Apellido,
+                Email          = e.Usuario.Email,
+                Telefono       = e.Telefono,
+                NombresGrupos  = e.Grupos.OrderBy(g => g.Nombre).Select(g => g.Nombre).ToList(),
+                Activo         = e.Usuario.Activo,
+                FechaCreacion  = e.Usuario.FechaCreacion
+            }).ToList();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void AbrirDialogNueva()
+    {
+        _editandoId = null;
+        _fNombre = _fApellido = _fEmail = _fTelefono = _fPassword = string.Empty;
+        _dialogVisible = true;
+    }
+
+    private void AbrirDialogEditar(EducadoraRowDto row)
+    {
+        _editandoId = row.EducadoraId;
+        var partes = row.NombreCompleto.Split(' ', 2);
+        _fNombre    = partes.Length > 0 ? partes[0] : string.Empty;
+        _fApellido  = partes.Length > 1 ? partes[1] : string.Empty;
+        _fEmail     = row.Email;
+        _fTelefono  = row.Telefono;
+        _fPassword  = string.Empty;
+        _dialogVisible = true;
+    }
+
+    private void CerrarDialog() => _dialogVisible = false;
+
+    /// <summary>Crea o actualiza solo los datos personales de la educadora. Los grupos se asignan desde Grupos.</summary>
+    private async Task GuardarEducadora()
+    {
+        if (_form is not null) await _form.Validate();
+        if (_form?.IsValid != true) return;
+
+        _guardando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+
+            if (_editandoId.HasValue)
+            {
+                // ── Editar ──────────────────────────────────────────────────
+                var educadora = await Db.Educadoras
+                    .Include(e => e.Usuario)
+                    .FirstOrDefaultAsync(e => e.Id == _editandoId.Value);
+
+                if (educadora is null) return;
+
+                // Capturar valores anteriores para la descripción de auditoría
+                var cambios = new List<string>();
+                var nombreAntes = educadora.Usuario.Nombre + " " + educadora.Usuario.Apellido;
+                var nombreDespues = _fNombre.Trim() + " " + _fApellido.Trim();
+                if (nombreAntes != nombreDespues)
+                    cambios.Add($"Nombre: '{nombreAntes}' → '{nombreDespues}'");
+
+                var emailAntes = educadora.Usuario.Email;
+                var emailDespues = _fEmail.Trim().ToLower();
+                if (emailAntes != emailDespues)
+                    cambios.Add($"Correo: '{emailAntes}' → '{emailDespues}'");
+
+                var telefonoAntes = educadora.Telefono;
+                var telefonoDespues = _fTelefono.Trim();
+                if (telefonoAntes != telefonoDespues)
+                    cambios.Add($"Teléfono: '{telefonoAntes}' → '{telefonoDespues}'");
+
+                educadora.Usuario.Nombre   = _fNombre.Trim();
+                educadora.Usuario.Apellido = _fApellido.Trim();
+                educadora.Usuario.Email    = emailDespues;
+                educadora.Telefono         = telefonoDespues;
+
+                await Db.SaveChangesAsync();
+
+                // Registrar auditoría solo si hubo cambios reales
+                if (cambios.Count > 0)
+                {
+                    await Auditoria.RegistrarAsync(
+                        "Editar", "Educadora", _editandoId.Value,
+                        string.Join("; ", cambios),
+                        adminId);
+                }
+
+                Snackbar.Add("Educadora actualizada.", Severity.Success);
+            }
+            else
+            {
+                // ── Crear ──────────────────────────────────────────────────
+                if (_fPassword.Length < 8)
+                {
+                    Snackbar.Add("La contraseña debe tener al menos 8 caracteres.", Severity.Warning);
+                    return;
+                }
+
+                var usuario = new Usuario
+                {
+                    Nombre        = _fNombre.Trim(),
+                    Apellido      = _fApellido.Trim(),
+                    Email         = _fEmail.Trim().ToLower(),
+                    PasswordHash  = BCrypt.Net.BCrypt.HashPassword(_fPassword),
+                    Rol           = RolUsuario.Educadora,
+                    Activo        = true,
+                    FechaCreacion = DateTime.UtcNow
+                };
+                Db.Usuarios.Add(usuario);
+                await Db.SaveChangesAsync();
+
+                var nuevaEducadora = new Educadora
+                {
+                    UsuarioId = usuario.Id,
+                    Telefono  = _fTelefono.Trim()
+                };
+                Db.Educadoras.Add(nuevaEducadora);
+                await Db.SaveChangesAsync();
+
+                // Registrar auditoría con el ID real de la educadora
+                await Auditoria.RegistrarAsync(
+                    "Crear", "Educadora", nuevaEducadora.Id,
+                    $"Educadora {usuario.Nombre} {usuario.Apellido} registrada. Correo: {usuario.Email}. Tel: {nuevaEducadora.Telefono}",
+                    adminId);
+
+                Snackbar.Add("Educadora creada. Asígnele grupos desde Admin → Grupos.", Severity.Success);
+            }
+
+            _dialogVisible = false;
+            await CargarEducadorasAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task ToggleActivo(EducadoraRowDto row)
+    {
+        _toggling = true;
+        try
+        {
+            var usuario = await Db.Usuarios.FindAsync(row.UsuarioId);
+            if (usuario is null) return;
+
+            usuario.Activo = !usuario.Activo;
+            await Db.SaveChangesAsync();
+            row.Activo = usuario.Activo;
+
+            var accion = usuario.Activo ? "Activar" : "Desactivar";
+            var descripcion = usuario.Activo
+                ? $"Educadora {row.NombreCompleto} activada"
+                : $"Educadora {row.NombreCompleto} desactivada";
+
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+            await Auditoria.RegistrarAsync("Editar", "Educadora", row.EducadoraId, descripcion, adminId);
+
+            Snackbar.Add(usuario.Activo ? "Educadora activada." : "Educadora desactivada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _toggling = false;
+        }
+    }
+
+    private class EducadoraRowDto
+    {
+        public int EducadoraId { get; set; }
+        public int UsuarioId { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Telefono { get; set; } = string.Empty;
+        public List<string> NombresGrupos { get; set; } = [];
+        public bool Activo { get; set; }
+        public DateTime FechaCreacion { get; set; }
+    }
+}

@@ -1,0 +1,352 @@
+@page "/registro"
+@layout LoginLayout
+@inject NavigationManager NavManager
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Registro de Padre — Creceré</PageTitle>
+
+<div class="register-split">
+
+    @* ── Panel izquierdo — marca ────────────────────────────────────── *@
+    <div class="register-brand">
+        <div class="brand-circle brand-circle-1"></div>
+        <div class="brand-circle brand-circle-2"></div>
+        <div class="brand-circle brand-circle-3"></div>
+
+        <div class="brand-content">
+            <div class="brand-logo">
+                <MudIcon Icon="@Icons.Material.Filled.ChildCare" Style="font-size:3.5rem; color:white;" />
+            </div>
+            <MudText Typo="Typo.h3" Style="color:white; font-weight:700; margin-bottom:8px;">
+                Creceré
+            </MudText>
+            <MudText Typo="Typo.h6" Style="color:rgba(255,255,255,0.85); font-weight:400; margin-bottom:32px;">
+                Sistema de gestión de guardería
+            </MudText>
+            <MudText Typo="Typo.body1" Style="color:rgba(255,255,255,0.7); max-width:280px; text-align:center; line-height:1.6;">
+                Cree su cuenta para acceder al seguimiento diario de su hijo.
+            </MudText>
+        </div>
+    </div>
+
+    @* ── Panel derecho — formulario ─────────────────────────────────── *@
+    <div class="register-form-panel">
+        <div class="register-form-inner">
+
+            <MudText Typo="Typo.h5" Class="fw-bold mb-1">Crear cuenta de padre</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Complete sus datos para registrarse en el sistema
+            </MudText>
+
+            <EditForm Model="_modelo" OnValidSubmit="RegistrarPadre">
+                <DataAnnotationsValidator />
+
+                <MudStack Spacing="3">
+
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary text-uppercase fw-bold">
+                        Datos personales
+                    </MudText>
+
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="_modelo.Nombre"
+                                          Label="Nombre"
+                                          Variant="Variant.Outlined"
+                                          For="@(() => _modelo.Nombre)"
+                                          Disabled="_cargando"
+                                          FullWidth="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="_modelo.Apellido"
+                                          Label="Apellido"
+                                          Variant="Variant.Outlined"
+                                          For="@(() => _modelo.Apellido)"
+                                          Disabled="_cargando"
+                                          FullWidth="true" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudTextField @bind-Value="_modelo.Telefono"
+                                  Label="Teléfono (WhatsApp)"
+                                  InputType="InputType.Telephone"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Phone"
+                                  For="@(() => _modelo.Telefono)"
+                                  Disabled="_cargando"
+                                  HelperText="Formato: +18091234567 (incluya código de país)"
+                                  FullWidth="true" />
+
+                    <MudTextField @bind-Value="_modelo.Direccion"
+                                  Label="Dirección"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Home"
+                                  For="@(() => _modelo.Direccion)"
+                                  Disabled="_cargando"
+                                  FullWidth="true" />
+
+                    <MudDivider Class="my-1" />
+
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary text-uppercase fw-bold">
+                        Credenciales de acceso
+                    </MudText>
+
+                    <MudTextField @bind-Value="_modelo.Email"
+                                  Label="Correo electrónico"
+                                  InputType="InputType.Email"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Email"
+                                  For="@(() => _modelo.Email)"
+                                  Disabled="_cargando"
+                                  FullWidth="true" />
+
+                    <MudTextField @bind-Value="_modelo.Password"
+                                  Label="Contraseña"
+                                  InputType="@_tipoPassword"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@_iconoPassword"
+                                  OnAdornmentClick="TogglePassword"
+                                  For="@(() => _modelo.Password)"
+                                  Disabled="_cargando"
+                                  HelperText="Mínimo 8 caracteres"
+                                  FullWidth="true" />
+
+                    <MudTextField @bind-Value="_modelo.ConfirmarPassword"
+                                  Label="Confirmar contraseña"
+                                  InputType="InputType.Password"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Lock"
+                                  For="@(() => _modelo.ConfirmarPassword)"
+                                  Disabled="_cargando"
+                                  FullWidth="true" />
+
+                    @if (!string.IsNullOrEmpty(_errorRegistro))
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">@_errorRegistro</MudAlert>
+                    }
+
+                    <MudButton ButtonType="ButtonType.Submit"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="true"
+                               Size="Size.Large"
+                               Disabled="_cargando"
+                               Style="height:48px; font-weight:600; letter-spacing:0.05em;">
+                        @if (_cargando)
+                        {
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                            <span>Registrando...</span>
+                        }
+                        else
+                        {
+                            <span>Crear cuenta</span>
+                        }
+                    </MudButton>
+
+                    <MudText Align="Align.Center" Typo="Typo.body2">
+                        ¿Ya tiene cuenta? <MudLink Href="/login">Iniciar sesión</MudLink>
+                    </MudText>
+
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        <MudText Typo="Typo.caption">
+                            Su cuenta debe ser verificada por un administrador antes de poder registrar niños.
+                            Le notificaremos por correo cuando esté activa.
+                        </MudText>
+                    </MudAlert>
+
+                </MudStack>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+<style>
+    .register-split {
+        display: flex;
+        min-height: 100vh;
+        width: 100%;
+    }
+
+    /* Panel izquierdo — mismo gradiente que Login */
+    .register-brand {
+        width: 38%;
+        background: linear-gradient(145deg, #1565c0 0%, #1976d2 50%, #42a5f5 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+        padding: 40px;
+    }
+
+    .brand-content {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+    }
+
+    .brand-logo {
+        width: 80px;
+        height: 80px;
+        background: rgba(255,255,255,0.2);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 20px;
+    }
+
+    /* Círculos decorativos */
+    .brand-circle {
+        position: absolute;
+        border-radius: 50%;
+        background: rgba(255,255,255,0.08);
+        z-index: 1;
+    }
+
+    .brand-circle-1 {
+        width: 300px;
+        height: 300px;
+        bottom: -80px;
+        right: -80px;
+    }
+
+    .brand-circle-2 {
+        width: 200px;
+        height: 200px;
+        top: -50px;
+        left: -50px;
+    }
+
+    .brand-circle-3 {
+        width: 120px;
+        height: 120px;
+        top: 40%;
+        left: 20px;
+    }
+
+    /* Panel derecho — formulario */
+    .register-form-panel {
+        flex: 1;
+        background: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 20px;
+        overflow-y: auto;
+    }
+
+    .register-form-inner {
+        width: 100%;
+        max-width: 480px;
+    }
+
+    /* Responsive: apilar en móvil */
+    @@media (max-width: 768px) {
+        .register-split {
+            flex-direction: column;
+        }
+
+        .register-brand {
+            width: 100%;
+            min-height: 180px;
+            padding: 30px 20px;
+        }
+
+        .register-form-panel {
+            padding: 30px 16px;
+        }
+    }
+</style>
+
+@code {
+    private readonly RegistroPadreVM _modelo = new();
+    private bool _cargando = false;
+    private string? _errorRegistro;
+
+    private InputType _tipoPassword = InputType.Password;
+    private string _iconoPassword = Icons.Material.Filled.VisibilityOff;
+
+    private async Task RegistrarPadre()
+    {
+        _cargando = true;
+        _errorRegistro = null;
+
+        if (_modelo.Password != _modelo.ConfirmarPassword)
+        {
+            _errorRegistro = "Las contraseñas no coinciden.";
+            _cargando = false;
+            return;
+        }
+
+        try
+        {
+            var resultado = await JS.InvokeAsync<System.Text.Json.JsonElement>(
+                "guarderiaApp.registro",
+                _modelo.Nombre,
+                _modelo.Apellido,
+                _modelo.Email,
+                _modelo.Password,
+                _modelo.Telefono,
+                _modelo.Direccion
+            );
+
+            if (resultado.GetProperty("exitoso").GetBoolean())
+            {
+                // Mostrar mensaje diferente si el correo fue enviado o si el SMTP no está configurado
+                var emailEnviado = !resultado.TryGetProperty("emailEnviado", out var ep) || ep.GetBoolean();
+                if (emailEnviado)
+                {
+                    Snackbar.Add(
+                        "Cuenta creada. Verifique su correo electrónico para activar su cuenta. Revise también la carpeta de spam.",
+                        Severity.Success,
+                        cfg => cfg.VisibleStateDuration = 8000);
+                }
+                else
+                {
+                    Snackbar.Add(
+                        "Cuenta creada correctamente. El correo de verificación no pudo enviarse porque el sistema de correo no está configurado. Un administrador verificará su cuenta manualmente.",
+                        Severity.Warning,
+                        cfg => cfg.VisibleStateDuration = 12000);
+                }
+                NavManager.NavigateTo("/login");
+            }
+            else
+            {
+                _errorRegistro = resultado.TryGetProperty("error", out var errProp)
+                    ? errProp.GetString() ?? "No se pudo crear la cuenta."
+                    : "No se pudo crear la cuenta. Intente nuevamente.";
+            }
+        }
+        catch
+        {
+            _errorRegistro = "Error de conexión. Intente nuevamente.";
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void TogglePassword()
+    {
+        if (_tipoPassword == InputType.Password)
+        {
+            _tipoPassword = InputType.Text;
+            _iconoPassword = Icons.Material.Filled.Visibility;
+        }
+        else
+        {
+            _tipoPassword = InputType.Password;
+            _iconoPassword = Icons.Material.Filled.VisibilityOff;
+        }
+    }
+}

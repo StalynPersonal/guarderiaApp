@@ -1,0 +1,293 @@
+@page "/admin/asistencia-nino"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Asistencia Mensual por Niño — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Asistencia mensual por niño</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int" @bind-Value="_mes" Label="Mes" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="1">Enero</MudSelectItem>
+                    <MudSelectItem T="int" Value="2">Febrero</MudSelectItem>
+                    <MudSelectItem T="int" Value="3">Marzo</MudSelectItem>
+                    <MudSelectItem T="int" Value="4">Abril</MudSelectItem>
+                    <MudSelectItem T="int" Value="5">Mayo</MudSelectItem>
+                    <MudSelectItem T="int" Value="6">Junio</MudSelectItem>
+                    <MudSelectItem T="int" Value="7">Julio</MudSelectItem>
+                    <MudSelectItem T="int" Value="8">Agosto</MudSelectItem>
+                    <MudSelectItem T="int" Value="9">Septiembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="10">Octubre</MudSelectItem>
+                    <MudSelectItem T="int" Value="11">Noviembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="12">Diciembre</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField @bind-Value="_anio" Label="Año" Min="2020" Max="2099" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudSelect T="int?" @bind-Value="_grupoId" Label="Grupo" Variant="Variant.Outlined"
+                           Clearable="true" @bind-Value:after="FiltrarNinosPorGrupo">
+                    @foreach (var g in _grupos)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)g.Id)">@g.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudSelect T="int?" @bind-Value="_ninoId" Label="Niño" Variant="Variant.Outlined"
+                           Clearable="true">
+                    @foreach (var n in _ninosFiltrados)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)n.Id)">@n.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando asistencias..." />
+}
+else if (_generado)
+{
+    @foreach (var ninoGrupo in _filas.GroupBy(f => f.NombreNino).OrderBy(g => g.Key))
+    {
+        var presentes  = ninoGrupo.Count(f => f.Estado == EstadoAsistencia.Presente);
+        var ausentes   = ninoGrupo.Count(f => f.Estado == EstadoAsistencia.Ausente);
+        var tardanzas  = ninoGrupo.Count(f => f.Estado == EstadoAsistencia.TardanzaEntrada);
+        var salTemprana = ninoGrupo.Count(f => f.Estado == EstadoAsistencia.SalidaTemprana);
+
+        <MudCard Class="mb-4" Elevation="2">
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                        <MudText Typo="Typo.h6" Class="fw-bold">@ninoGrupo.Key</MudText>
+                        <MudChip T="string" Color="Color.Success" Size="Size.Small">✓ @presentes presentes</MudChip>
+                        @if (ausentes > 0)
+                        {
+                            <MudChip T="string" Color="Color.Error" Size="Size.Small">✗ @ausentes ausentes</MudChip>
+                        }
+                        @if (tardanzas > 0)
+                        {
+                            <MudChip T="string" Color="Color.Warning" Size="Size.Small">⏰ @tardanzas tardanzas</MudChip>
+                        }
+                        @if (salTemprana > 0)
+                        {
+                            <MudChip T="string" Color="Color.Info" Size="Size.Small">↩ @salTemprana salidas tempranas</MudChip>
+                        }
+                    </MudStack>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="pt-0">
+                @* ── Calendario visual ──────────────────────────────────── *@
+                <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                    @for (int dia = 1; dia <= DateTime.DaysInMonth(_anio, _mes); dia++)
+                    {
+                        var fecha = new DateOnly(_anio, _mes, dia);
+                        var esFinSemana = fecha.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                        var asistencia = ninoGrupo.FirstOrDefault(f => f.Fecha == fecha);
+                        var (bg, color, titulo) = ObtenerEstiloDia(asistencia?.Estado, esFinSemana);
+
+                        <div title="@titulo @fecha.ToString("dd/MM")"
+                             style="width:36px;height:36px;border-radius:6px;display:flex;align-items:center;
+                                    justify-content:center;font-size:13px;font-weight:600;
+                                    background:@bg;color:@color;cursor:default;">
+                            @dia
+                        </div>
+                    }
+                </div>
+
+                @* ── Leyenda ─────────────────────────────────────────────── *@
+                <MudStack Row="true" Spacing="2" Class="mt-3" Wrap="Wrap.Wrap">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:#c8e6c9;"></div>
+                        <MudText Typo="Typo.caption">Presente</MudText>
+                    </MudStack>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:#ffcdd2;"></div>
+                        <MudText Typo="Typo.caption">Ausente</MudText>
+                    </MudStack>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:#fff9c4;"></div>
+                        <MudText Typo="Typo.caption">Tardanza</MudText>
+                    </MudStack>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:#e3f2fd;"></div>
+                        <MudText Typo="Typo.caption">Salida temprana</MudText>
+                    </MudStack>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <div style="width:14px;height:14px;border-radius:3px;background:#f5f5f5;"></div>
+                        <MudText Typo="Typo.caption">Fin de semana</MudText>
+                    </MudStack>
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+    }
+
+    @if (_filas.Count > 0)
+    {
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mb-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                       StartIcon="@Icons.Material.Filled.Download"
+                       OnClick="ExportarExcel">
+                Exportar Excel
+            </MudButton>
+        </MudStack>
+    }
+
+    @if (_filas.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            No hay registros de asistencia para los filtros seleccionados en @NombreMes(_mes) @_anio.
+        </MudAlert>
+    }
+}
+
+@code {
+    private int _mes = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+    private int? _ninoId;
+    private int? _grupoId;
+    private bool _cargando;
+    private bool _generado;
+
+    private List<(int Id, string Nombre)> _grupos = [];
+    private List<(int Id, string Nombre, int? GrupoId)> _ninos = [];
+    private List<(int Id, string Nombre, int? GrupoId)> _ninosFiltrados = [];
+    private List<AsistenciaDiaDto> _filas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Cargar grupos activos
+        var grupos = await Db.Grupos
+            .OrderBy(g => g.Nombre)
+            .Select(g => new { g.Id, g.Nombre })
+            .ToListAsync();
+        _grupos = grupos.Select(g => (g.Id, g.Nombre)).ToList();
+
+        // Cargar niños activos con su grupo
+        var rows = await Db.Ninos
+            .Where(n => n.Activo)
+            .OrderBy(n => n.Apellido)
+            .Select(n => new { n.Id, Nombre = n.Nombre + " " + n.Apellido, n.GrupoId })
+            .ToListAsync();
+
+        _ninos = rows.Select(r => (r.Id, r.Nombre, r.GrupoId)).ToList();
+        _ninosFiltrados = [.. _ninos];
+    }
+
+    /// <summary>Filtra el selector de niños cuando cambia el grupo seleccionado.</summary>
+    private void FiltrarNinosPorGrupo()
+    {
+        _ninoId = null; // reset selección de niño
+        _ninosFiltrados = _grupoId.HasValue
+            ? _ninos.Where(n => n.GrupoId == _grupoId.Value).ToList()
+            : [.. _ninos];
+    }
+
+    /// <summary>Carga los registros de asistencia del mes con JOIN para evitar CTEs.</summary>
+    private async Task Generar()
+    {
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            // Proyectar DateOnly directamente — ToDateTime no es traducible por EF Core 9
+            var baseQuery = from a in Db.Asistencias
+                            join n in Db.Ninos on a.NinoId equals n.Id
+                            where a.Fecha.Year == _anio && a.Fecha.Month == _mes
+                            select new { a.NinoId, NombreNino = n.Nombre + " " + n.Apellido,
+                                         n.GrupoId, a.Fecha, a.Estado };
+
+            if (_grupoId.HasValue)
+                baseQuery = baseQuery.Where(x => x.GrupoId == _grupoId.Value);
+
+            if (_ninoId.HasValue)
+                baseQuery = baseQuery.Where(x => x.NinoId == _ninoId.Value);
+
+            var raw = await baseQuery
+                .OrderBy(x => x.NombreNino)
+                .ThenBy(x => x.Fecha)
+                .ToListAsync();
+
+            _filas = raw.Select(x => new AsistenciaDiaDto
+            {
+                NombreNino = x.NombreNino,
+                Fecha      = x.Fecha,
+                Estado     = x.Estado
+            }).ToList();
+
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static (string bg, string color, string titulo) ObtenerEstiloDia(
+        EstadoAsistencia? estado, bool esFinSemana)
+    {
+        if (esFinSemana) return ("#f5f5f5", "#bbb", "Fin de semana");
+        return estado switch
+        {
+            EstadoAsistencia.Presente        => ("#c8e6c9", "#1b5e20", "Presente"),
+            EstadoAsistencia.Ausente         => ("#ffcdd2", "#b71c1c", "Ausente"),
+            EstadoAsistencia.TardanzaEntrada => ("#fff9c4", "#f57f17", "Tardanza"),
+            EstadoAsistencia.SalidaTemprana  => ("#e3f2fd", "#0d47a1", "Salida temprana"),
+            _                                => ("#eeeeee", "#555",    "Sin registro")
+        };
+    }
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => m.ToString()
+    };
+
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add($"Asistencia {NombreMes(_mes)} {_anio}");
+            string[] h = ["Niño", "Fecha", "Estado"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#0d6efd"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _filas) { ws.Cell(r,1).Value=f.NombreNino; ws.Cell(r,2).Value=f.Fecha.ToString("dd/MM/yyyy"); ws.Cell(r,3).Value=f.Estado.ToString(); r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), $"asistencia_{_anio}_{_mes:D2}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private class AsistenciaDiaDto
+    {
+        public string NombreNino { get; set; } = string.Empty;
+        public DateOnly Fecha { get; set; }
+        public EstadoAsistencia Estado { get; set; }
+    }
+}

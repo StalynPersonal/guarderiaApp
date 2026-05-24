@@ -1,0 +1,404 @@
+@page "/admin/tarifas"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Tarifas y Tandas — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Tarifas y tandas</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando tandas..." />
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var tanda in _tandas)
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudAvatar Color="@(tanda.Activa ? Color.Primary : Color.Default)" Size="Size.Medium">
+                                    <MudIcon Icon="@Icons.Material.Filled.Schedule" />
+                                </MudAvatar>
+                                <div>
+                                    <MudText Typo="Typo.h6">@tanda.Nombre</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @tanda.HoraEntrada – @tanda.HoraSalida
+                                    </MudText>
+                                </div>
+                            </MudStack>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudChip T="string"
+                                     Color="@(tanda.Activa ? Color.Success : Color.Default)"
+                                     Size="Size.Small">
+                                @(tanda.Activa ? "Activa" : "Inactiva")
+                            </MudChip>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        @if (tanda.Editando)
+                        {
+                            @* Modo edición en línea *@
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12">
+                                    <MudTextField @bind-Value="tanda.NombreEdit"
+                                                  Label="Nombre"
+                                                  Required="true"
+                                                  Immediate="true" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="tanda.HoraEntradaEdit"
+                                                  Label="Hora entrada (HH:mm)"
+                                                  Mask="@(new PatternMask("00:00"))"
+                                                  Required="true"
+                                                  Immediate="true" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="tanda.HoraSalidaEdit"
+                                                  Label="Hora salida (HH:mm)"
+                                                  Mask="@(new PatternMask("00:00"))"
+                                                  Required="true"
+                                                  Immediate="true" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudNumericField @bind-Value="tanda.CostoEdit"
+                                                     Label="Costo mensual (RD$)"
+                                                     Min="0"
+                                                     Format="N2"
+                                                     Required="true" />
+                                </MudItem>
+                            </MudGrid>
+                        }
+                        else
+                        {
+                            @* Modo vista *@
+                            <MudText Typo="Typo.h4" Class="fw-bold text-center my-2">
+                                $@tanda.CostoMensual.ToString("N2")
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary text-center d-block">
+                                por mes
+                            </MudText>
+                        }
+                    </MudCardContent>
+                    <MudCardActions>
+                        @if (tanda.Editando)
+                        {
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => GuardarTanda(tanda))"
+                                       Disabled="_guardando">
+                                Guardar
+                            </MudButton>
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Text"
+                                       OnClick="@(() => CancelarEdicion(tanda))">
+                                Cancelar
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Text"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Edit"
+                                       OnClick="@(() => IniciarEdicion(tanda))">
+                                Editar
+                            </MudButton>
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Text"
+                                       Color="@(tanda.Activa ? Color.Error : Color.Success)"
+                                       OnClick="@(() => ToggleActiva(tanda))">
+                                @(tanda.Activa ? "Desactivar" : "Activar")
+                            </MudButton>
+                            <MudTooltip Text="Eliminar tanda">
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteForever"
+                                               Size="Size.Small"
+                                               Color="Color.Error"
+                                               OnClick="@(() => EliminarTanda(tanda))" />
+                            </MudTooltip>
+                        }
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+
+        @* Tarjeta para agregar nueva tanda *@
+        <MudItem xs="12" sm="6" md="4">
+            <MudCard Style="border: 2px dashed #dee2e6; cursor: pointer;"
+                     @onclick="AgregarNuevaTanda">
+                <MudCardContent Class="d-flex flex-column align-center justify-center"
+                                Style="min-height: 200px;">
+                    <MudIcon Icon="@Icons.Material.Filled.Add"
+                             Size="Size.Large"
+                             Color="Color.Default"
+                             Class="mb-2" />
+                    <MudText Typo="Typo.body1" Class="mud-text-secondary">
+                        Agregar nueva tanda
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando;
+
+    /* ─── Datos ─── */
+    private List<TandaEditDto> _tandas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarTandasAsync();
+    }
+
+    /// <summary>Carga todas las tandas desde la base de datos.</summary>
+    private async Task CargarTandasAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var tandas = await Db.Tandas.OrderBy(t => t.HoraEntrada).ToListAsync();
+            _tandas = tandas.Select(t => new TandaEditDto
+            {
+                Id           = t.Id,
+                Nombre       = t.Nombre,
+                HoraEntrada  = t.HoraEntrada.ToString("HH:mm"),
+                HoraSalida   = t.HoraSalida.ToString("HH:mm"),
+                CostoMensual = t.CostoMensual,
+                Activa       = t.Activo,
+                Editando     = false
+            }).ToList();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Pone la tarjeta en modo edición y copia los valores actuales.</summary>
+    private static void IniciarEdicion(TandaEditDto tanda)
+    {
+        tanda.NombreEdit      = tanda.Nombre;
+        tanda.HoraEntradaEdit = tanda.HoraEntrada;
+        tanda.HoraSalidaEdit  = tanda.HoraSalida;
+        tanda.CostoEdit       = tanda.CostoMensual;
+        tanda.Editando        = true;
+    }
+
+    private static void CancelarEdicion(TandaEditDto tanda) => tanda.Editando = false;
+
+    /// <summary>Persiste los cambios de la tanda editada.</summary>
+    private async Task GuardarTanda(TandaEditDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.NombreEdit)
+         || !TimeOnly.TryParse(dto.HoraEntradaEdit, out var entrada)
+         || !TimeOnly.TryParse(dto.HoraSalidaEdit, out var salida))
+        {
+            Snackbar.Add("Verifique los campos del formulario.", Severity.Warning);
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+
+            if (dto.Id == 0)
+            {
+                // Nueva tanda
+                var nueva = new TandaHorario
+                {
+                    Nombre       = dto.NombreEdit.Trim(),
+                    HoraEntrada  = entrada,
+                    HoraSalida   = salida,
+                    CostoMensual = dto.CostoEdit,
+                    Activo       = true
+                };
+                Db.Tandas.Add(nueva);
+                await Db.SaveChangesAsync();
+
+                await Auditoria.RegistrarAsync(
+                    "Crear", "Tanda", nueva.Id,
+                    $"Tanda '{nueva.Nombre}' creada: {nueva.HoraEntrada:HH:mm}–{nueva.HoraSalida:HH:mm}, " +
+                    $"Costo: ${nueva.CostoMensual:N2}",
+                    adminId);
+            }
+            else
+            {
+                var tanda = await Db.Tandas.FindAsync(dto.Id);
+                if (tanda is null) return;
+
+                // Detectar cambios para la descripción de auditoría
+                var cambios = new List<string>();
+                if (tanda.Nombre != dto.NombreEdit.Trim())
+                    cambios.Add($"Nombre: '{tanda.Nombre}' → '{dto.NombreEdit.Trim()}'");
+                if (tanda.HoraEntrada != entrada)
+                    cambios.Add($"Entrada: '{tanda.HoraEntrada:HH:mm}' → '{entrada:HH:mm}'");
+                if (tanda.HoraSalida != salida)
+                    cambios.Add($"Salida: '{tanda.HoraSalida:HH:mm}' → '{salida:HH:mm}'");
+                if (tanda.CostoMensual != dto.CostoEdit)
+                    cambios.Add($"Costo: '${tanda.CostoMensual:N2}' → '${dto.CostoEdit:N2}'");
+
+                tanda.Nombre       = dto.NombreEdit.Trim();
+                tanda.HoraEntrada  = entrada;
+                tanda.HoraSalida   = salida;
+                tanda.CostoMensual = dto.CostoEdit;
+                await Db.SaveChangesAsync();
+
+                if (cambios.Count > 0)
+                    await Auditoria.RegistrarAsync(
+                        "Editar", "Tanda", tanda.Id,
+                        $"Tanda '{tanda.Nombre}': {string.Join("; ", cambios)}",
+                        adminId);
+            }
+
+            Snackbar.Add("Tanda guardada.", Severity.Success);
+            await CargarTandasAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>Activa o desactiva la tanda seleccionada.</summary>
+    private async Task ToggleActiva(TandaEditDto dto)
+    {
+        try
+        {
+            var tanda = await Db.Tandas.FindAsync(dto.Id);
+            if (tanda is null) return;
+
+            tanda.Activo = !tanda.Activo;
+            await Db.SaveChangesAsync();
+
+            dto.Activa = tanda.Activo;
+
+            var adminId = await CurrentUser.GetUsuarioIdAsync();
+            var accion = tanda.Activo ? "Activar" : "Desactivar";
+            await Auditoria.RegistrarAsync(
+                accion, "Tanda", tanda.Id,
+                $"Tanda '{tanda.Nombre}' {(tanda.Activo ? "activada" : "desactivada")}",
+                adminId);
+
+            Snackbar.Add(tanda.Activo ? "Tanda activada." : "Tanda desactivada.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Elimina una tanda tras confirmar que no tiene inscripciones activas.</summary>
+    private async Task EliminarTanda(TandaEditDto dto)
+    {
+        // Tanda nueva no guardada aún — solo la quita de la lista local
+        if (dto.Id == 0)
+        {
+            _tandas.Remove(dto);
+            return;
+        }
+
+        // Verificar si hay inscripciones activas que usen esta tanda
+        var tieneInscritos = await Db.Inscripciones
+            .Where(i => i.TandaId == dto.Id && i.Activo)
+            .AnyAsync();
+
+        if (tieneInscritos)
+        {
+            Snackbar.Add("No se puede eliminar: hay niños inscritos en esta tanda. Desactívela en su lugar.", Severity.Warning);
+            return;
+        }
+
+        var parametros = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.Titulo, $"¿Eliminar la tanda \"{dto.Nombre}\"?" },
+            { x => x.Mensaje, "Esta acción es permanente y no se puede deshacer." },
+            { x => x.TextoBoton, "Eliminar" },
+            { x => x.ColorBoton, Color.Error }
+        };
+
+        var dialogo = await DialogService.ShowAsync<ConfirmDialog>("Confirmar", parametros);
+        var resultado = await dialogo.Result;
+
+        if (resultado is { Canceled: false })
+        {
+            try
+            {
+                var tanda = await Db.Tandas.FindAsync(dto.Id);
+                if (tanda is null) return;
+
+                var nombreTanda = tanda.Nombre;
+                Db.Tandas.Remove(tanda);
+                await Db.SaveChangesAsync();
+
+                var adminId = await CurrentUser.GetUsuarioIdAsync();
+                await Auditoria.RegistrarAsync(
+                    "Eliminar", "Tanda", dto.Id,
+                    $"Tanda '{nombreTanda}' eliminada permanentemente",
+                    adminId);
+
+                _tandas.Remove(dto);
+                Snackbar.Add("Tanda eliminada.", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error al eliminar: {ex.Message}", Severity.Error);
+            }
+        }
+    }
+
+    /// <summary>Agrega una nueva tarjeta en modo edición para crear una tanda.</summary>
+    private void AgregarNuevaTanda()
+    {
+        _tandas.Add(new TandaEditDto
+        {
+            Id              = 0,
+            Nombre          = string.Empty,
+            NombreEdit      = string.Empty,
+            HoraEntrada     = "07:00",
+            HoraEntradaEdit = "07:00",
+            HoraSalida      = "13:00",
+            HoraSalidaEdit  = "13:00",
+            CostoMensual    = 0,
+            CostoEdit       = 0,
+            Activa          = true,
+            Editando        = true
+        });
+    }
+
+    /* ─── DTO del componente (con estado de edición inline) ─── */
+
+    private class TandaEditDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string HoraEntrada { get; set; } = string.Empty;
+        public string HoraSalida { get; set; } = string.Empty;
+        public decimal CostoMensual { get; set; }
+        public bool Activa { get; set; }
+        public bool Editando { get; set; }
+
+        // Campos temporales para el formulario inline
+        public string NombreEdit { get; set; } = string.Empty;
+        public string HoraEntradaEdit { get; set; } = string.Empty;
+        public string HoraSalidaEdit { get; set; } = string.Empty;
+        public decimal CostoEdit { get; set; }
+    }
+}

@@ -1,0 +1,350 @@
+@page "/admin/ninos/nuevo"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject INinoService NinoService
+@inject IAuditoriaService Auditoria
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Registrar Niño — Administrador</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+                   OnClick="@(() => NavManager.NavigateTo("/admin/ninos"))"
+                   Variant="Variant.Text" />
+    <MudText Typo="Typo.h5" Class="fw-bold">Registrar niño</MudText>
+</MudStack>
+
+<MudCard Style="max-width: 720px;">
+    <MudCardContent>
+        <MudStack Spacing="3">
+
+            @* Selector de padre *@
+            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Padre / Madre</MudText>
+
+            @if (_cargandoPadres)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+            else
+            {
+                <MudAutocomplete T="PadreOpcionDto"
+                                 @bind-Value="_padreSeleccionado"
+                                 Label="Buscar padre por nombre o correo"
+                                 Variant="Variant.Outlined"
+                                 SearchFunc="BuscarPadre"
+                                 ToStringFunc="@(p => p is null ? "" : $"{p.NombreCompleto} ({p.Email})")"
+                                 FullWidth="@true"
+                                 ResetValueOnEmptyText="true"
+                                 CoerceValue="true" />
+
+                @if (_padreSeleccionado is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Registrando niño para: <strong>@_padreSeleccionado.NombreCompleto</strong>
+                    </MudAlert>
+                }
+            }
+
+            <MudDivider />
+
+            @* Datos del niño *@
+            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Información del niño</MudText>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_nombre"
+                                  Label="Nombre"
+                                  Variant="Variant.Outlined"
+                                  FullWidth="@true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_apellido"
+                                  Label="Apellido"
+                                  Variant="Variant.Outlined"
+                                  FullWidth="@true" />
+                </MudItem>
+            </MudGrid>
+
+            <MudDatePicker Date="_fechaNacimiento"
+                           DateChanged="OnFechaChanged"
+                           Label="Fecha de nacimiento"
+                           Variant="Variant.Outlined"
+                           MaxDate="@DateTime.Today.AddMonths(-_edadMinMeses)"
+                           MinDate="@DateTime.Today.AddMonths(-_edadMaxMeses)"
+                           DateFormat="dd/MM/yyyy"
+                           HelperText="@_helperEdad"
+                           FullWidth="@true" />
+
+            @if (_edadCalculada.HasValue)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    <strong>@_edadCalculada.Value meses</strong> de edad —
+                    Grupo asignado: <strong>@_grupoAsignado</strong>
+                </MudAlert>
+            }
+
+            <MudDivider />
+
+            @* Información médica *@
+            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Información médica</MudText>
+
+            <MudTextField @bind-Value="_alergias"
+                          Label="Alergias conocidas"
+                          Variant="Variant.Outlined"
+                          Lines="2"
+                          FullWidth="@true"
+                          Placeholder="Ej: alergia al maní, intolerancia a la lactosa..." />
+
+            <MudTextField @bind-Value="_medicamentos"
+                          Label="Medicamentos que toma"
+                          Variant="Variant.Outlined"
+                          Lines="2"
+                          FullWidth="@true"
+                          Placeholder="Nombre, dosis y horario..." />
+
+            <MudCheckBox @bind-Value="_autorizacionMedica"
+                         Label="Autorizo a la guardería a tomar decisiones médicas de emergencia si no es posible contactarme."
+                         Color="Color.Primary" />
+
+            <MudDivider />
+
+            @* Selección de tanda *@
+            <MudText Typo="Typo.subtitle1" Class="fw-semibold">Tanda horaria</MudText>
+
+            @foreach (var tanda in _tandas)
+            {
+                var sel = _tandaId == tanda.Id;
+                <MudCard Outlined="true"
+                         Class="@(sel ? "mud-border-primary mb-2" : "mb-2")"
+                         Style="cursor: pointer;"
+                         @onclick="@(() => _tandaId = tanda.Id)">
+                    <MudCardContent Class="py-2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudIcon Icon="@(sel ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)"
+                                         Color="@(sel ? Color.Primary : Color.Default)" />
+                                <div>
+                                    <MudText Typo="Typo.body1"><strong>@tanda.Nombre</strong></MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @tanda.HoraEntrada — @tanda.HoraSalida
+                                    </MudText>
+                                </div>
+                            </MudStack>
+                            <MudChip T="string" Color="Color.Primary" Size="Size.Small">
+                                $@tanda.CostoMensual/mes
+                            </MudChip>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            }
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+
+            <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+                <MudButton Variant="Variant.Text"
+                           OnClick="@(() => NavManager.NavigateTo("/admin/ninos"))">
+                    Cancelar
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Save"
+                           OnClick="Registrar"
+                           Disabled="_guardando">
+                    @if (_guardando)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                    }
+                    Registrar niño
+                </MudButton>
+            </MudStack>
+
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private bool _cargandoPadres = true;
+    private bool _guardando = false;
+    private string? _error;
+
+    private string _nombre = string.Empty;
+    private string _apellido = string.Empty;
+    private string? _alergias;
+    private string? _medicamentos;
+    private bool _autorizacionMedica = false;
+    private int _tandaId;
+    private DateTime? _fechaNacimiento;
+    private int? _edadCalculada;
+    private string? _grupoAsignado;
+    private int _edadMinMeses = 1;
+    private int _edadMaxMeses = 60;
+    private string _helperEdad = "Cargando...";
+
+    private PadreOpcionDto? _padreSeleccionado;
+    private List<PadreOpcionDto> _padres = [];
+    private List<TandaDto> _tandas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarRangoEdad();
+        await CargarTandas();
+        await CargarPadres();
+    }
+
+    private async Task CargarRangoEdad()
+    {
+        var grupos = await Db.Grupos
+            .Select(g => new { g.EdadMinMeses, g.EdadMaxMeses })
+            .ToListAsync();
+
+        if (grupos.Count == 0) return;
+        _edadMinMeses = grupos.Min(g => g.EdadMinMeses);
+        _edadMaxMeses = grupos.Max(g => g.EdadMaxMeses);
+        _helperEdad   = $"Solo se aceptan niños entre {_edadMinMeses} y {_edadMaxMeses} meses de edad";
+    }
+
+    private async Task CargarTandas()
+    {
+        _tandas = await Db.Tandas
+            .Where(t => t.Activo)
+            .OrderBy(t => t.CostoMensual)
+            .Select(t => new TandaDto
+            {
+                Id = t.Id, Nombre = t.Nombre,
+                HoraEntrada = t.HoraEntrada.ToString("HH:mm"),
+                HoraSalida  = t.HoraSalida.ToString("HH:mm"),
+                CostoMensual = t.CostoMensual
+            })
+            .ToListAsync();
+    }
+
+    private async Task CargarPadres()
+    {
+        _cargandoPadres = true;
+        try
+        {
+            var padres = await Db.Padres
+                .Select(p => new { p.Id, p.UsuarioId })
+                .ToListAsync();
+
+            var usuarios = await Db.Usuarios
+                .Where(u => u.Rol == Models.Enums.RolUsuario.Padre && u.Activo)
+                .Select(u => new { u.Id, u.Nombre, u.Apellido, u.Email })
+                .ToDictionaryAsync(u => u.Id);
+
+            _padres = padres
+                .Where(p => usuarios.ContainsKey(p.UsuarioId))
+                .Select(p =>
+                {
+                    var u = usuarios[p.UsuarioId];
+                    return new PadreOpcionDto
+                    {
+                        PadreId = p.Id,
+                        NombreCompleto = u.Nombre + " " + u.Apellido,
+                        Email = u.Email
+                    };
+                })
+                .OrderBy(p => p.NombreCompleto)
+                .ToList();
+        }
+        finally
+        {
+            _cargandoPadres = false;
+        }
+    }
+
+    private async Task OnFechaChanged(DateTime? fecha)
+    {
+        _fechaNacimiento = fecha;
+        _edadCalculada = null;
+        _grupoAsignado = null;
+        if (!fecha.HasValue) return;
+
+        var meses = CalculadoraHoras.EdadEnMeses(DateOnly.FromDateTime(fecha.Value));
+        _edadCalculada = meses;
+
+        var grupo = await Db.Grupos
+            .FirstOrDefaultAsync(g => g.EdadMinMeses <= meses && g.EdadMaxMeses >= meses);
+        _grupoAsignado = grupo?.Nombre ?? $"Sin grupo (fuera del rango {_edadMinMeses}-{_edadMaxMeses} meses)";
+    }
+
+    private Task<IEnumerable<PadreOpcionDto>> BuscarPadre(string texto, CancellationToken _)
+    {
+        if (string.IsNullOrWhiteSpace(texto))
+            return Task.FromResult(_padres.AsEnumerable());
+
+        var resultado = _padres.Where(p =>
+            p.NombreCompleto.Contains(texto, StringComparison.OrdinalIgnoreCase) ||
+            p.Email.Contains(texto, StringComparison.OrdinalIgnoreCase));
+
+        return Task.FromResult(resultado);
+    }
+
+    private async Task Registrar()
+    {
+        _error = null;
+
+        if (_padreSeleccionado is null)        { _error = "Seleccione el padre del niño."; return; }
+        if (string.IsNullOrWhiteSpace(_nombre))  { _error = "Ingrese el nombre."; return; }
+        if (string.IsNullOrWhiteSpace(_apellido)) { _error = "Ingrese el apellido."; return; }
+        if (!_fechaNacimiento.HasValue)          { _error = "Ingrese la fecha de nacimiento."; return; }
+        if (_tandaId == 0)                       { _error = "Seleccione una tanda horaria."; return; }
+
+        _guardando = true;
+        try
+        {
+            var dto = new RegistroNinoDto(
+                _nombre.Trim(), _apellido.Trim(),
+                _fechaNacimiento.Value,
+                _alergias, _medicamentos,
+                _autorizacionMedica ? "Sí" : null,
+                _tandaId);
+
+            // Capturar el niño creado para obtener su Id real
+            var nuevoNino = await NinoService.RegistrarAsync(dto, _padreSeleccionado.PadreId);
+
+            var usuarioId = await CurrentUser.GetUsuarioIdAsync();
+            var adminNombre = await Db.Usuarios
+                .Where(u => u.Id == usuarioId)
+                .Select(u => u.Nombre + " " + u.Apellido)
+                .FirstOrDefaultAsync() ?? "";
+
+            await Auditoria.RegistrarAsync(
+                "Crear", "Nino", nuevoNino.Id,
+                $"Registrado por admin. Padre: {_padreSeleccionado.NombreCompleto}. Grupo asignado: {nuevoNino.GrupoId}",
+                usuarioId, adminNombre);
+
+            Snackbar.Add($"Niño {_nombre} {_apellido} registrado correctamente.", Severity.Success);
+            NavManager.NavigateTo("/admin/ninos");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private class PadreOpcionDto
+    {
+        public int PadreId { get; set; }
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+    }
+
+    private class TandaDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string HoraEntrada { get; set; } = string.Empty;
+        public string HoraSalida { get; set; } = string.Empty;
+        public decimal CostoMensual { get; set; }
+    }
+}

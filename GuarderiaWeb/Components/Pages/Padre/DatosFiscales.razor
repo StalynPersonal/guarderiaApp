@@ -1,0 +1,339 @@
+@page "/padre/datos-fiscales"
+@attribute [Authorize(Policy = "SoloPadre")]
+@inject ApplicationDbContext Db
+@inject ICurrentUserService CurrentUser
+@inject GuarderiaWeb.Services.Notificaciones.EmailChannel EmailChannel
+@inject IConfiguracionService Configuracion
+@inject ISnackbar Snackbar
+
+<PageTitle>Mis Datos Fiscales — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Datos fiscales</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Estos datos aparecerán en las facturas oficiales. Si tiene RNC empresarial puede optar
+    por comprobante fiscal (F01); personas físicas usan cédula con B01.
+</MudText>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando datos fiscales..." />
+}
+else
+{
+    <MudCard Style="max-width: 600px;">
+        <MudCardContent>
+            <EditForm Model="_modelo" OnValidSubmit="Guardar">
+                <DataAnnotationsValidator />
+                <MudStack Spacing="3">
+
+                    <MudTextField @bind-Value="_modelo.RncCedula"
+                                  Label="RNC o Cédula"
+                                  Variant="Variant.Outlined"
+                                  For="@(() => _modelo.RncCedula)"
+                                  HelperText="RNC: 9 dígitos / Cédula: 11 dígitos sin guiones"
+                                  FullWidth="@true" />
+
+                    <MudTextField @bind-Value="_modelo.RazonSocial"
+                                  Label="Nombre o Razón Social"
+                                  Variant="Variant.Outlined"
+                                  For="@(() => _modelo.RazonSocial)"
+                                  HelperText="Nombre completo o nombre de la empresa"
+                                  FullWidth="@true" />
+
+                    <MudTextField @bind-Value="_modelo.Direccion"
+                                  Label="Dirección fiscal"
+                                  Variant="Variant.Outlined"
+                                  For="@(() => _modelo.Direccion)"
+                                  HelperText="Dirección que aparecerá en los documentos fiscales"
+                                  FullWidth="@true" />
+
+                    <MudTextField @bind-Value="_modelo.Telefono"
+                                  Label="Teléfono de contacto"
+                                  Variant="Variant.Outlined"
+                                  For="@(() => _modelo.Telefono)"
+                                  HelperText="Teléfono principal de contacto"
+                                  FullWidth="@true" />
+
+                    <MudTextField @bind-Value="_modelo.CorreoFacturacion"
+                                  Label="Correo para recibir facturas"
+                                  InputType="InputType.Email"
+                                  Variant="Variant.Outlined"
+                                  For="@(() => _modelo.CorreoFacturacion)"
+                                  FullWidth="@true" />
+
+                    @* Solo los tipos que el admin marcó como visibles para padres *@
+                    @if (_tiposComprobante.Count > 0)
+                    {
+                        <MudSelect @bind-Value="_modelo.TipoComprobantePorDefectoId"
+                                   Label="Tipo de comprobante preferido"
+                                   Variant="Variant.Outlined"
+                                   Clearable="true"
+                                   FullWidth="@true">
+                            @foreach (var tipo in _tiposComprobante)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)tipo.Id)">
+                                    @tipo.Codigo — @tipo.Descripcion
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            No hay tipos de comprobante disponibles. Contacte al administrador.
+                        </MudAlert>
+                    }
+
+                    @if (!string.IsNullOrEmpty(_error))
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                    }
+
+                    <MudStack Row="true" Justify="Justify.FlexEnd">
+                        <MudButton ButtonType="ButtonType.Submit"
+                                   Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Save"
+                                   Disabled="_guardando">
+                            @if (_guardando)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                            }
+                            Guardar datos fiscales
+                        </MudButton>
+                    </MudStack>
+
+                </MudStack>
+            </EditForm>
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    private bool _cargando = true;
+    private bool _guardando = false;
+    private string? _error;
+    private int _padreId;
+    private string _emailPadre = string.Empty;
+    private string _nombrePadre = string.Empty;
+    private readonly DatosFiscalesFormVM _modelo = new();
+    private List<TipoComprobanteDto> _tiposComprobante = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    /// <summary>Carga los datos fiscales del padre autenticado y los tipos visibles para padres.</summary>
+    private async Task CargarDatos()
+    {
+        _cargando = true;
+        try
+        {
+            _padreId = await CurrentUser.GetPadreIdAsync();
+            if (_padreId == 0) return;
+
+            // Solo tipos marcados como visibles para padres
+            _tiposComprobante = await Db.TiposComprobante
+                .Where(t => t.Activo && t.VisibleParaPadres)
+                .Select(t => new TipoComprobanteDto { Id = t.Id, Codigo = t.Codigo, Descripcion = t.Descripcion })
+                .ToListAsync();
+
+            // Datos del padre para los correos
+            var padreInfo = await Db.Padres
+                .Where(p => p.Id == _padreId)
+                .Select(p => new { p.UsuarioId, p.Telefono })
+                .FirstOrDefaultAsync();
+
+            if (padreInfo is not null)
+            {
+                var usuario = await Db.Usuarios
+                    .Where(u => u.Id == padreInfo.UsuarioId)
+                    .Select(u => new { u.Email, u.Nombre, u.Apellido })
+                    .FirstOrDefaultAsync();
+
+                if (usuario is not null)
+                {
+                    _emailPadre = usuario.Email;
+                    _nombrePadre = usuario.Nombre + " " + usuario.Apellido;
+                }
+            }
+
+            // Cargar datos fiscales existentes del padre
+            var df = await Db.DatosFiscales
+                .FirstOrDefaultAsync(d => d.PadreId == _padreId);
+
+            // Teléfono del perfil del padre
+            _modelo.Telefono = padreInfo?.Telefono ?? string.Empty;
+
+            if (df is not null)
+            {
+                _modelo.RncCedula = df.RncCedula;
+                _modelo.RazonSocial = df.RazonSocial;
+                _modelo.Direccion = df.Direccion;
+                _modelo.CorreoFacturacion = df.CorreoFacturacion;
+                _modelo.TipoComprobantePorDefectoId = df.TipoComprobantePorDefectoId;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Guarda o actualiza los datos fiscales y envía correo de evidencia al padre y al admin.</summary>
+    private async Task Guardar()
+    {
+        _guardando = true;
+        _error = null;
+        try
+        {
+            var df = await Db.DatosFiscales.FirstOrDefaultAsync(d => d.PadreId == _padreId);
+            var esNuevo = df is null;
+
+            if (esNuevo)
+            {
+                df = new GuarderiaWeb.Models.Entities.DatosFiscales
+                {
+                    PadreId = _padreId
+                };
+                Db.DatosFiscales.Add(df);
+            }
+
+            df!.RncCedula                 = _modelo.RncCedula;
+            df.RazonSocial                = _modelo.RazonSocial;
+            df.Direccion                  = _modelo.Direccion ?? string.Empty;
+            df.CorreoFacturacion          = _modelo.CorreoFacturacion ?? string.Empty;
+            df.TipoComprobantePorDefectoId = _modelo.TipoComprobantePorDefectoId;
+            df.FechaActualizacion         = DateTime.UtcNow;
+
+            // Actualizar el teléfono en el perfil del padre
+            var padre = await Db.Padres.FirstOrDefaultAsync(p => p.Id == _padreId);
+            if (padre is not null)
+                padre.Telefono = _modelo.Telefono ?? string.Empty;
+
+            await Db.SaveChangesAsync();
+            Snackbar.Add("Datos fiscales guardados correctamente.", Severity.Success);
+
+            // Enviar correos de evidencia (sin bloquear si falla)
+            await EnviarCorreosEvidenciaAsync(esNuevo);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>Envía correo al padre y al admin como evidencia del cambio en datos fiscales.</summary>
+    private async Task EnviarCorreosEvidenciaAsync(bool esNuevo)
+    {
+        var accion = esNuevo ? "registrado" : "actualizado";
+        var fechaHora = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
+
+        var tipoCodigo = _modelo.TipoComprobantePorDefectoId.HasValue
+            ? _tiposComprobante.FirstOrDefault(t => t.Id == _modelo.TipoComprobantePorDefectoId.Value)?.Codigo ?? "—"
+            : "—";
+
+        var resumen =
+            $"RNC/Cédula: {_modelo.RncCedula}\n" +
+            $"Nombre/Razón social: {_modelo.RazonSocial}\n" +
+            $"Dirección: {_modelo.Direccion ?? "—"}\n" +
+            $"Teléfono: {_modelo.Telefono ?? "—"}\n" +
+            $"Correo facturación: {_modelo.CorreoFacturacion ?? "—"}\n" +
+            $"Tipo de comprobante preferido: {tipoCodigo}";
+
+        // Correo al padre
+        var cuerpopadre =
+            $"Hola {_nombrePadre},\n\n" +
+            $"Sus datos fiscales han sido {accion} correctamente el {fechaHora}.\n\n" +
+            $"─── Datos registrados ───\n{resumen}\n\n" +
+            $"Si usted no realizó este cambio, comuníquese con el administrador de inmediato.\n\n" +
+            $"Creceré — Sistema de gestión de guardería";
+
+        var correoPadre = !string.IsNullOrWhiteSpace(_modelo.CorreoFacturacion)
+            ? _modelo.CorreoFacturacion
+            : _emailPadre;
+
+        var emailEnviado = await EmailChannel.EnviarVerificacionAsync(
+            correoPadre, _nombrePadre,
+            $"Datos fiscales {accion} — Creceré", cuerpopadre);
+
+        if (!emailEnviado)
+        {
+            // El SMTP no está configurado — avisar al usuario sin romper el flujo
+            Snackbar.Add(
+                "Datos guardados, pero no se pudo enviar el correo de confirmación porque el SMTP no está configurado. " +
+                "Configure el correo en Administración → Notificaciones.",
+                Severity.Warning,
+                cfg => { cfg.VisibleStateDuration = 8000; });
+            return;
+        }
+
+        // Cuerpo de aviso institucional (mismo para admin y correo de guardería)
+        var cuerpoAviso =
+            $"Este es un aviso automático del sistema Creceré.\n\n" +
+            $"El padre/madre {_nombrePadre} ({_emailPadre}) ha {accion} sus datos fiscales el {fechaHora}.\n\n" +
+            $"─── Datos registrados ───\n{resumen}\n\n" +
+            $"Este cambio fue realizado directamente por el titular de la cuenta.\n\n" +
+            $"Creceré — Sistema de gestión de guardería";
+
+        // Correo al usuario administrador del sistema
+        var adminEmail = await Db.Usuarios
+            .Where(u => u.Rol == Models.Enums.RolUsuario.Administrador && u.Activo)
+            .Select(u => new { u.Email, u.Nombre })
+            .FirstOrDefaultAsync();
+
+        if (adminEmail is not null)
+        {
+            await EmailChannel.EnviarVerificacionAsync(
+                adminEmail.Email, adminEmail.Nombre,
+                $"[Admin] Datos fiscales {accion} por {_nombrePadre}", cuerpoAviso);
+        }
+
+        // Correo al correo de contacto de la guardería (configurado en Admin → Configuración)
+        var correoGuarderia = await Configuracion.GetAsync("Guarderia.CorreoContacto");
+        var nombreGuarderia = await Configuracion.GetAsync("Guarderia.Nombre");
+
+        if (!string.IsNullOrWhiteSpace(correoGuarderia))
+        {
+            await EmailChannel.EnviarVerificacionAsync(
+                correoGuarderia, nombreGuarderia ?? "Guardería",
+                $"Datos fiscales {accion} por {_nombrePadre}", cuerpoAviso);
+        }
+    }
+
+    private class DatosFiscalesFormVM
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su RNC o cédula")]
+        public string RncCedula { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su nombre o razón social")]
+        public string RazonSocial { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "La dirección fiscal es requerida")]
+        public string? Direccion { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "El teléfono de contacto es requerido")]
+        public string? Telefono { get; set; }
+
+        [System.ComponentModel.DataAnnotations.EmailAddress(ErrorMessage = "Correo no válido")]
+        public string? CorreoFacturacion { get; set; }
+
+        public int? TipoComprobantePorDefectoId { get; set; }
+    }
+
+    private class TipoComprobanteDto
+    {
+        public int Id { get; set; }
+        public string Codigo { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+    }
+}

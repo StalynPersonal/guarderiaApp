@@ -1,0 +1,343 @@
+@page "/admin/ingresos"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Reporte de Ingresos — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Reporte de ingresos</MudText>
+
+@* ── Filtros ───────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int" @bind-Value="_mes" Label="Mes" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="1">Enero</MudSelectItem>
+                    <MudSelectItem T="int" Value="2">Febrero</MudSelectItem>
+                    <MudSelectItem T="int" Value="3">Marzo</MudSelectItem>
+                    <MudSelectItem T="int" Value="4">Abril</MudSelectItem>
+                    <MudSelectItem T="int" Value="5">Mayo</MudSelectItem>
+                    <MudSelectItem T="int" Value="6">Junio</MudSelectItem>
+                    <MudSelectItem T="int" Value="7">Julio</MudSelectItem>
+                    <MudSelectItem T="int" Value="8">Agosto</MudSelectItem>
+                    <MudSelectItem T="int" Value="9">Septiembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="10">Octubre</MudSelectItem>
+                    <MudSelectItem T="int" Value="11">Noviembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="12">Diciembre</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField @bind-Value="_anio"
+                                 Label="Año"
+                                 Min="2020"
+                                 Max="2099"
+                                 Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           OnClick="GenerarReporte"
+                           Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel"
+                           Disabled="_cargando || !_reporteGenerado">
+                    Exportar Excel
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Generando reporte..." />
+}
+else if (_reporteGenerado)
+{
+    @* ── KPIs ─────────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="12" sm="3">
+            <MudCard Style="border-left: 4px solid #28a745;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total cobrado</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Success">
+                        $@_totalCobrado.ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudCard Style="border-left: 4px solid #ffc107;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Pendiente de cobro</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold" Color="Color.Warning">
+                        $@_totalPendiente.ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudCard Style="border-left: 4px solid #0d6efd;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total facturado</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@((_totalCobrado + _totalPendiente).ToString("N2"))
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudCard Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Horas extra cobradas</MudText>
+                    <MudText Typo="Typo.h5" Class="fw-bold">
+                        $@_totalHorasExtra.ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* ── Tabla por tanda ──────────────────────────────────────────────────── *@
+    <MudText Typo="Typo.h6" Class="mb-2">Desglose por tanda</MudText>
+    <MudDataGrid T="IngresoTandaDto"
+                 Items="_porTanda"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2"
+                 Class="mb-4">
+        <Columns>
+            <PropertyColumn Property="x => x.NombreTanda" Title="Tanda" />
+            <PropertyColumn Property="x => x.TotalNinos" Title="Niños facturados" />
+            <TemplateColumn Title="Subtotal tandas">
+                <CellTemplate>$@context.Item.SubtotalTandas.ToString("N2")</CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Horas extra">
+                <CellTemplate>$@context.Item.SubtotalExtra.ToString("N2")</CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="ITBIS (18%)">
+                <CellTemplate>$@context.Item.TotalItbis.ToString("N2")</CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Total">
+                <CellTemplate>
+                    <MudText Class="fw-bold">$@context.Item.Total.ToString("N2")</MudText>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+
+    @* ── Detalle por factura ──────────────────────────────────────────────── *@
+    <MudText Typo="Typo.h6" Class="mb-2">Detalle por factura</MudText>
+    <MudDataGrid T="FacturaIngresoDto"
+                 Items="_facturas"
+                 Filterable="true"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2">
+        <Columns>
+            <PropertyColumn Property="x => x.NumeroComprobante" Title="NCF" />
+            <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+            <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+            <PropertyColumn Property="x => x.NombreTanda" Title="Tanda" />
+            <TemplateColumn Title="Total">
+                <CellTemplate>$@context.Item.Total.ToString("N2")</CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@ObtenerColorEstado(context.Item.Estado)"
+                             Size="Size.Small">
+                        @context.Item.Estado
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.FechaEmision" Title="Emisión" Format="dd/MM/yyyy" />
+        </Columns>
+        <PagerContent>
+            <MudDataGridPager T="FacturaIngresoDto" PageSizeOptions="[25, 50, 100]" />
+        </PagerContent>
+    </MudDataGrid>
+}
+
+@code {
+    /* ─── Filtros ─── */
+    private int _mes  = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+
+    /* ─── Estado ─── */
+    private bool _cargando;
+    private bool _reporteGenerado;
+
+    /* ─── KPIs ─── */
+    private decimal _totalCobrado;
+    private decimal _totalPendiente;
+    private decimal _totalHorasExtra;
+
+    /* ─── Resultados ─── */
+    private List<IngresoTandaDto> _porTanda = [];
+    private List<FacturaIngresoDto> _facturas = [];
+
+    /// <summary>Genera el reporte de ingresos del mes/año seleccionado.</summary>
+    private async Task GenerarReporte()
+    {
+        _cargando = true;
+        _porTanda.Clear();
+        _facturas.Clear();
+
+        try
+        {
+            // Cargar facturas del mes con sus detalles
+            var facturas = await Db.Facturas
+                .Include(f => f.Padre)
+                    .ThenInclude(p => p.Usuario)
+                .Include(f => f.Nino)
+                .Include(f => f.Detalles)
+                .Where(f => f.Mes == _mes && f.Anio == _anio && f.EstadoPago != EstadoPago.Anulada)
+                .ToListAsync();
+
+            // Mapear detalle de facturas
+            _facturas = facturas.Select(f => new FacturaIngresoDto
+            {
+                NumeroComprobante = f.NumeroComprobante,
+                NombrePadre       = f.Padre.Usuario.Nombre + " " + f.Padre.Usuario.Apellido,
+                NombreNino        = f.Nino.Nombre + " " + f.Nino.Apellido,
+                NombreTanda       = f.Detalles.FirstOrDefault(d => d.EsTanda)?.Descripcion ?? "—",
+                Total             = f.Total,
+                Estado            = f.EstadoPago.ToString(),
+                FechaEmision      = f.FechaEmision
+            }).ToList();
+
+            // KPIs generales
+            _totalCobrado   = facturas.Where(f => f.EstadoPago == EstadoPago.Pagada).Sum(f => f.Total);
+            _totalPendiente = facturas.Where(f => f.EstadoPago == EstadoPago.Pendiente || f.EstadoPago == EstadoPago.Vencida).Sum(f => f.Total);
+
+            // Horas extra: suma de detalles que no son tanda
+            _totalHorasExtra = facturas
+                .SelectMany(f => f.Detalles.Where(d => !d.EsTanda))
+                .Sum(d => d.Subtotal);
+
+            // Agrupar por tanda
+            var porTandaQuery = facturas
+                .GroupBy(f => f.Detalles.FirstOrDefault(d => d.EsTanda)?.Descripcion ?? "Sin tanda")
+                .Select(g => new IngresoTandaDto
+                {
+                    NombreTanda    = g.Key,
+                    TotalNinos     = g.Count(),
+                    SubtotalTandas = g.Sum(f => f.Detalles.Where(d => d.EsTanda).Sum(d => d.Subtotal)),
+                    SubtotalExtra  = g.Sum(f => f.Detalles.Where(d => !d.EsTanda).Sum(d => d.Subtotal)),
+                    TotalItbis     = g.Sum(f => f.Itbis),
+                    Total          = g.Sum(f => f.Total)
+                });
+
+            _porTanda = porTandaQuery.OrderByDescending(t => t.Total).ToList();
+            _reporteGenerado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Exporta los datos del reporte a un archivo Excel usando ClosedXML.</summary>
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            // ClosedXML: crear libro con hoja de detalle
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add($"Ingresos {_mes:D2}-{_anio}");
+
+            // Encabezados
+            string[] headers = ["NCF", "Padre", "Niño", "Tanda", "Total", "Estado", "Fecha emisión"];
+            for (int i = 0; i < headers.Length; i++)
+            {
+                ws.Cell(1, i + 1).Value = headers[i];
+                ws.Cell(1, i + 1).Style.Font.Bold = true;
+                ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#0d6efd");
+                ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White;
+            }
+
+            // Datos
+            for (int r = 0; r < _facturas.Count; r++)
+            {
+                var f = _facturas[r];
+                int row = r + 2;
+                ws.Cell(row, 1).Value = f.NumeroComprobante;
+                ws.Cell(row, 2).Value = f.NombrePadre;
+                ws.Cell(row, 3).Value = f.NombreNino;
+                ws.Cell(row, 4).Value = f.NombreTanda;
+                ws.Cell(row, 5).Value = (double)f.Total;
+                ws.Cell(row, 5).Style.NumberFormat.Format = "#,##0.00";
+                ws.Cell(row, 6).Value = f.Estado;
+                ws.Cell(row, 7).Value = f.FechaEmision;
+                ws.Cell(row, 7).Style.DateFormat.Format = "dd/MM/yyyy";
+            }
+
+            ws.Columns().AdjustToContents();
+
+            using var stream = new MemoryStream();
+            wb.SaveAs(stream);
+            var bytes = stream.ToArray();
+            var base64 = Convert.ToBase64String(bytes);
+
+            // Descargar el archivo desde el navegador
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64",
+                base64,
+                $"ingresos_{_anio}_{_mes:D2}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al exportar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private static Color ObtenerColorEstado(string estado) => estado switch
+    {
+        "Pagada"   => Color.Success,
+        "Pendiente" => Color.Warning,
+        "Vencida"  => Color.Error,
+        _ => Color.Default
+    };
+
+    /* ─── DTOs del componente ─── */
+
+    private class IngresoTandaDto
+    {
+        public string NombreTanda { get; set; } = string.Empty;
+        public int TotalNinos { get; set; }
+        public decimal SubtotalTandas { get; set; }
+        public decimal SubtotalExtra { get; set; }
+        public decimal TotalItbis { get; set; }
+        public decimal Total { get; set; }
+    }
+
+    private class FacturaIngresoDto
+    {
+        public string NumeroComprobante { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public string Estado { get; set; } = string.Empty;
+        public DateTime FechaEmision { get; set; }
+    }
+}

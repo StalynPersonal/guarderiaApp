@@ -1,0 +1,125 @@
+@inherits LayoutComponentBase
+@inject NavigationManager NavManager
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ICurrentUserService CurrentUser
+
+<PageTitle>Creceré</PageTitle>
+
+@* Layout principal con MudBlazor: AppBar + Drawer (sidebar) + contenido *@
+<MudLayout>
+
+    @* ── Barra superior (AppBar) ──────────────────────────────────────────── *@
+    <MudAppBar Elevation="1" Dense="false" Color="Color.Surface">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       OnClick="@ToggleSidebar" />
+
+        <MudText Typo="Typo.h6" Class="ml-3 mud-text-secondary">Creceré</MudText>
+
+        <MudSpacer />
+
+        <AuthorizeView>
+            <Authorized>
+                @* Campanita con badge de no leídas *@
+                <MudTooltip Text="@(_notifNoLeidas > 0 ? $"{_notifNoLeidas} notificación(es) sin leer" : "Notificaciones")">
+                    <MudBadge Content="@_notifNoLeidas" Overlap="true" Color="Color.Error"
+                              Visible="@(_notifNoLeidas > 0)" Class="mr-2">
+                        <MudIconButton Icon="@Icons.Material.Filled.Notifications"
+                                       Color="Color.Inherit"
+                                       OnClick="AbrirNotificaciones" />
+                    </MudBadge>
+                </MudTooltip>
+
+                @* Menú de usuario *@
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent>
+                        <MudChip T="string" Icon="@Icons.Material.Filled.AccountCircle"
+                                 Color="Color.Primary" Variant="Variant.Outlined" Class="cursor-pointer">
+                            <AuthorizeView>
+                                <Authorized Context="authInner">@authInner.User.Identity?.Name</Authorized>
+                            </AuthorizeView>
+                        </MudChip>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Person" Href="/perfil">Mi perfil</MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="CerrarSesion">
+                            Cerrar sesión
+                        </MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    @* ── Sidebar ───────────────────────────────────────────────────────────── *@
+    <MudDrawer @bind-Open="_sidebarAbierto"
+               ClipMode="DrawerClipMode.Always"
+               Elevation="2"
+               Variant="@DrawerVariant.Responsive">
+        <MudDrawerHeader>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.ChildCare" Color="Color.Primary" Size="Size.Large" />
+                <MudText Typo="Typo.h6" Class="fw-bold">Creceré</MudText>
+            </MudStack>
+        </MudDrawerHeader>
+        <NavMenu />
+    </MudDrawer>
+
+    @* ── Contenido principal ───────────────────────────────────────────────── *@
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pa-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+
+</MudLayout>
+
+@code {
+    private bool _sidebarAbierto = true;
+    private int _notifNoLeidas = 0;
+    private int _usuarioId = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _usuarioId = await CurrentUser.GetUsuarioIdAsync();
+        await CargarConteoNotificaciones();
+
+        // Refresca el conteo al navegar entre páginas
+        NavManager.LocationChanged += OnLocationChanged;
+    }
+
+    /// <summary>Consulta cuántas notificaciones no leídas tiene el usuario actual.</summary>
+    private async Task CargarConteoNotificaciones()
+    {
+        if (_usuarioId == 0) return;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _notifNoLeidas = await db.Notificaciones
+                .CountAsync(n => n.UsuarioDestinoId == _usuarioId && !n.Leida);
+        }
+        catch
+        {
+            // El conteo no debe romper el layout
+        }
+    }
+
+    private async void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        await CargarConteoNotificaciones();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleSidebar() => _sidebarAbierto = !_sidebarAbierto;
+
+    private void AbrirNotificaciones() => NavManager.NavigateTo("/notificaciones");
+
+    private void CerrarSesion() => NavManager.NavigateTo("/api/auth/logout", forceLoad: true);
+
+    public void Dispose()
+    {
+        NavManager.LocationChanged -= OnLocationChanged;
+    }
+}

@@ -1,0 +1,245 @@
+@page "/notificaciones"
+@attribute [Authorize]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+
+<PageTitle>Notificaciones — Guardería</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">Notificaciones</MudText>
+    @if (_notificaciones.Any(n => !n.Leida))
+    {
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.DoneAll"
+                   OnClick="MarcarTodasLeidas"
+                   Disabled="_procesando">
+            Marcar todas como leídas
+        </MudButton>
+    }
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando notificaciones..." />
+}
+else if (_notificaciones.Count == 0)
+{
+    <MudPaper Class="pa-8 text-center" Elevation="0" Outlined="true">
+        <MudIcon Icon="@Icons.Material.Filled.NotificationsNone"
+                 Color="Color.Default" Style="font-size: 4rem;" Class="mb-2" />
+        <MudText Typo="Typo.h6" Class="mud-text-secondary">Sin notificaciones</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            Cuando haya actividad relevante en su cuenta, aparecerá aquí.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudStack Spacing="2">
+        @foreach (var notif in _notificaciones)
+        {
+            <MudPaper Elevation="@(notif.Leida ? 0 : 2)"
+                      Outlined="@notif.Leida"
+                      Class="@("pa-3 " + (notif.Leida ? "" : "mud-border-primary"))"
+                      Style="@(notif.Leida ? "" : "border-left: 4px solid var(--mud-palette-primary) !important;")">
+                <MudStack Row="true" AlignItems="AlignItems.Start" Justify="Justify.SpaceBetween">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2" Style="flex:1">
+                        <MudIcon Icon="@ObtenerIcono(notif.Tipo)"
+                                 Color="@ObtenerColor(notif.Tipo)"
+                                 Size="Size.Medium"
+                                 Class="mt-1" />
+                        <div style="flex:1">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudText Typo="Typo.subtitle2">@notif.Titulo</MudText>
+                                @if (!notif.Leida)
+                                {
+                                    <MudChip T="string" Color="Color.Primary" Size="Size.Small"
+                                             Class="ms-1" Style="height:18px;font-size:10px;">
+                                        Nueva
+                                    </MudChip>
+                                }
+                            </MudStack>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">
+                                @notif.Mensaje
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
+                                @FormatearFecha(notif.FechaCreacion)
+                            </MudText>
+                        </div>
+                    </MudStack>
+                    @if (!notif.Leida)
+                    {
+                        <MudTooltip Text="Marcar como leída">
+                            <MudIconButton Icon="@Icons.Material.Filled.Check"
+                                           Size="Size.Small"
+                                           Color="Color.Primary"
+                                           OnClick="@(() => MarcarLeida(notif))"
+                                           Disabled="_procesando" />
+                        </MudTooltip>
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    </MudStack>
+}
+
+@code {
+    private bool _cargando = true;
+    private bool _procesando = false;
+    private int _usuarioId;
+    private List<NotificacionDto> _notificaciones = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _usuarioId = await CurrentUser.GetUsuarioIdAsync();
+        await Cargar();
+    }
+
+    /// <summary>Carga todas las notificaciones del usuario, más recientes primero.</summary>
+    private async Task Cargar()
+    {
+        _cargando = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _notificaciones = await db.Notificaciones
+                .Where(n => n.UsuarioDestinoId == _usuarioId)
+                .OrderByDescending(n => n.FechaCreacion)
+                .Select(n => new NotificacionDto
+                {
+                    Id = n.Id,
+                    Titulo = n.Titulo,
+                    Mensaje = n.Mensaje,
+                    Tipo = n.Tipo,
+                    Leida = n.Leida,
+                    FechaCreacion = n.FechaCreacion
+                })
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar notificaciones: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Marca una notificación individual como leída.</summary>
+    private async Task MarcarLeida(NotificacionDto notif)
+    {
+        _procesando = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var entity = await db.Notificaciones.FindAsync(notif.Id);
+            if (entity is not null)
+            {
+                entity.Leida = true;
+                entity.FechaLeida = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                notif.Leida = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Marca todas las notificaciones no leídas como leídas.</summary>
+    private async Task MarcarTodasLeidas()
+    {
+        _procesando = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var pendientes = await db.Notificaciones
+                .Where(n => n.UsuarioDestinoId == _usuarioId && !n.Leida)
+                .ToListAsync();
+
+            var ahora = DateTime.UtcNow;
+            foreach (var n in pendientes)
+            {
+                n.Leida = true;
+                n.FechaLeida = ahora;
+            }
+
+            await db.SaveChangesAsync();
+
+            // Actualizar lista local
+            foreach (var n in _notificaciones.Where(n => !n.Leida))
+                n.Leida = true;
+
+            Snackbar.Add("Todas las notificaciones marcadas como leídas.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    /// <summary>Formatea la fecha de creación de forma relativa o absoluta.</summary>
+    private static string FormatearFecha(DateTime fecha)
+    {
+        var diff = DateTime.UtcNow - fecha;
+        return diff.TotalMinutes < 1   ? "Justo ahora"
+             : diff.TotalHours   < 1   ? $"Hace {(int)diff.TotalMinutes} min"
+             : diff.TotalHours   < 24  ? $"Hace {(int)diff.TotalHours} h"
+             : diff.TotalDays    < 7   ? $"Hace {(int)diff.TotalDays} día(s)"
+             : fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+    }
+
+    private static string ObtenerIcono(int tipo) => tipo switch
+    {
+        1  => Icons.Material.Filled.Warning,       // NinoNoRecogidoATiempo
+        2  => Icons.Material.Filled.LocalHospital, // NinoMarcadoEnfermo
+        3  => Icons.Material.Filled.AccessTime,    // RecordatorioSalida
+        4  => Icons.Material.Filled.Receipt,       // FacturaGenerada
+        5  => Icons.Material.Filled.CheckCircle,   // PagoValidado
+        6  => Icons.Material.Filled.Cancel,        // PagoRechazado
+        7  => Icons.Material.Filled.PersonAdd,     // PadrePendienteVerificacion
+        8  => Icons.Material.Filled.Schedule,      // FacturaProximaVencer
+        9  => Icons.Material.Filled.MoneyOff,      // FacturaVencida
+        10 => Icons.Material.Filled.Notifications, // RecordatorioPago
+        11 => Icons.Material.Filled.VerifiedUser,  // PadreVerificado
+        _  => Icons.Material.Filled.Notifications
+    };
+
+    private static Color ObtenerColor(int tipo) => tipo switch
+    {
+        1  => Color.Error,   // NinoNoRecogidoATiempo
+        2  => Color.Warning, // NinoMarcadoEnfermo
+        3  => Color.Warning, // RecordatorioSalida
+        4  => Color.Primary, // FacturaGenerada
+        5  => Color.Success, // PagoValidado
+        6  => Color.Error,   // PagoRechazado
+        7  => Color.Info,    // PadrePendienteVerificacion
+        8  => Color.Warning, // FacturaProximaVencer
+        9  => Color.Error,   // FacturaVencida
+        10 => Color.Default, // RecordatorioPago
+        11 => Color.Success, // PadreVerificado
+        _  => Color.Default
+    };
+
+    private class NotificacionDto
+    {
+        public int Id { get; set; }
+        public string Titulo { get; set; } = string.Empty;
+        public string Mensaje { get; set; } = string.Empty;
+        public int Tipo { get; set; }
+        public bool Leida { get; set; }
+        public DateTime FechaCreacion { get; set; }
+    }
+}

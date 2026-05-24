@@ -1,0 +1,187 @@
+@page "/cambiar-contrasena"
+@layout LoginLayout
+@inject IJSRuntime JS
+@inject NavigationManager NavManager
+
+<PageTitle>Cambiar contraseña — Creceré</PageTitle>
+
+<div class="reset-container">
+    <div class="reset-card">
+
+        <div class="reset-icon">
+            <MudIcon Icon="@Icons.Material.Filled.LockReset" Style="font-size:2.5rem; color:white;" />
+        </div>
+
+        <MudText Typo="Typo.h5" Class="fw-bold mt-3 mb-1">Nueva contraseña</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4" Style="max-width:360px; text-align:center;">
+            Ingrese su nueva contraseña. Debe tener al menos 8 caracteres.
+        </MudText>
+
+        @if (_exito)
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-4" Style="max-width:400px;">
+                ¡Contraseña actualizada! Puede iniciar sesión con su nueva contraseña.
+            </MudAlert>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/login"
+                       StartIcon="@Icons.Material.Filled.Login">
+                Ir al inicio de sesión
+            </MudButton>
+        }
+        else
+        {
+            <div style="width:100%; max-width:400px;">
+                <MudStack Spacing="3">
+                    <MudTextField @bind-Value="_nuevaPassword"
+                                  Label="Nueva contraseña"
+                                  InputType="@_tipoPassword"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@_iconoPassword"
+                                  OnAdornmentClick="TogglePassword"
+                                  Variant="Variant.Outlined"
+                                  HelperText="Mínimo 8 caracteres"
+                                  Disabled="_procesando"
+                                  FullWidth="@true" />
+
+                    <MudTextField @bind-Value="_confirmar"
+                                  Label="Confirmar contraseña"
+                                  InputType="InputType.Password"
+                                  Variant="Variant.Outlined"
+                                  Disabled="_procesando"
+                                  FullWidth="@true" />
+
+                    @if (!string.IsNullOrEmpty(_error))
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                    }
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="@true"
+                               Size="Size.Large"
+                               Disabled="@(_procesando || string.IsNullOrWhiteSpace(_nuevaPassword))"
+                               OnClick="CambiarPassword"
+                               Style="height:48px; font-weight:600;">
+                        @if (_procesando)
+                        {
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                        }
+                        Establecer contraseña
+                    </MudButton>
+                </MudStack>
+            </div>
+        }
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-4">
+            Creceré — Sistema de gestión de guardería
+        </MudText>
+    </div>
+</div>
+
+<style>
+    .reset-container {
+        flex: 1;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f4f6f8;
+        padding: 20px;
+        box-sizing: border-box;
+    }
+
+    .reset-card {
+        background: white;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        padding: 48px 40px;
+        max-width: 480px;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .reset-icon {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        background: #1565c0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+</style>
+
+@code {
+    [SupplyParameterFromQuery(Name = "token")]
+    private string? Token { get; set; }
+
+    private string _nuevaPassword = string.Empty;
+    private string _confirmar = string.Empty;
+    private string? _error;
+    private bool _procesando = false;
+    private bool _exito = false;
+
+    private InputType _tipoPassword = InputType.Password;
+    private string _iconoPassword = Icons.Material.Filled.VisibilityOff;
+
+    protected override void OnInitialized()
+    {
+        if (string.IsNullOrWhiteSpace(Token))
+            NavManager.NavigateTo("/login");
+    }
+
+    private async Task CambiarPassword()
+    {
+        _error = null;
+
+        if (_nuevaPassword.Length < 8)
+        {
+            _error = "La contraseña debe tener al menos 8 caracteres.";
+            return;
+        }
+
+        if (_nuevaPassword != _confirmar)
+        {
+            _error = "Las contraseñas no coinciden.";
+            return;
+        }
+
+        _procesando = true;
+
+        try
+        {
+            var resultado = await JS.InvokeAsync<System.Text.Json.JsonElement>(
+                "guarderiaApp.resetPassword", Token, _nuevaPassword);
+
+            if (resultado.GetProperty("exitoso").GetBoolean())
+                _exito = true;
+            else
+                _error = resultado.TryGetProperty("error", out var e)
+                    ? e.GetString() ?? "No se pudo actualizar la contraseña."
+                    : "No se pudo actualizar la contraseña.";
+        }
+        catch
+        {
+            _error = "Error de conexión. Intente nuevamente.";
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private void TogglePassword()
+    {
+        if (_tipoPassword == InputType.Password)
+        {
+            _tipoPassword = InputType.Text;
+            _iconoPassword = Icons.Material.Filled.Visibility;
+        }
+        else
+        {
+            _tipoPassword = InputType.Password;
+            _iconoPassword = Icons.Material.Filled.VisibilityOff;
+        }
+    }
+}

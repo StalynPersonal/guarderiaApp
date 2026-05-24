@@ -1,0 +1,332 @@
+@page "/educadora/asistencia"
+@attribute [Authorize(Policy = "AdminOEducadora")]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IHorarioService HorarioService
+@inject ICurrentUserService CurrentUser
+@inject ISnackbar Snackbar
+
+<PageTitle>Tomar Asistencia — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1 fw-bold">Asistencia del grupo</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Marque la asistencia de cada niño. Los ausentes pueden tener una observación del motivo.
+</MudText>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+                   Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   OnClick="@(() => CambiarDia(-1))"
+                   Disabled="_cargando" />
+    <MudDatePicker Date="_fecha"
+                   DateChanged="OnFechaChanged"
+                   Label="Fecha"
+                   Variant="Variant.Outlined"
+                   PickerVariant="PickerVariant.Dialog"
+                   MaxDate="DateTime.Today"
+                   DateFormat="dd/MM/yyyy"
+                   Style="max-width: 220px;" />
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                   Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   OnClick="@(() => CambiarDia(1))"
+                   Disabled="@(_cargando || _fecha >= DateTime.Today)" />
+    <MudChip T="string" Color="Color.Primary" Variant="Variant.Text"
+             OnClick="@(() => OnFechaChanged(DateTime.Today))">
+        Hoy
+    </MudChip>
+    <MudSpacer />
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        @_ninos.Count(n => n.EstadoMarcado == EstadoAsistencia.Presente) presentes /
+        @_ninos.Count(n => n.EstadoMarcado == EstadoAsistencia.Ausente) ausentes /
+        @_ninos.Count(n => n.EstadoMarcado == null) sin marcar
+    </MudText>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando grupo..." />
+}
+else if (_ninos.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No hay niños en el grupo para esta fecha.</MudAlert>
+}
+else
+{
+    <MudDataGrid T="NinoAsistenciaDto"
+                 Items="@_ninos"
+                 Hover="true"
+                 Dense="true">
+        <Columns>
+            <TemplateColumn Title="Niño">
+                <CellTemplate>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudAvatar Color="Color.Primary" Size="Size.Small">
+                            @context.Item.Nombre[0]
+                        </MudAvatar>
+                        <MudText Typo="Typo.body2">@context.Item.NombreCompleto</MudText>
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <PropertyColumn Property="x => x.NombreTanda" Title="Tanda" />
+
+            @* Botones de estado de asistencia *@
+            <TemplateColumn Title="Asistencia">
+                <CellTemplate>
+                    <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined">
+                        <MudButton Color="Color.Success"
+                                   Variant="@(context.Item.EstadoMarcado == EstadoAsistencia.Presente ? Variant.Filled : Variant.Outlined)"
+                                   OnClick="@(() => MarcarEstado(context.Item, EstadoAsistencia.Presente))">
+                            Presente
+                        </MudButton>
+                        <MudButton Color="Color.Warning"
+                                   Variant="@(context.Item.EstadoMarcado == EstadoAsistencia.TardanzaEntrada ? Variant.Filled : Variant.Outlined)"
+                                   OnClick="@(() => MarcarEstado(context.Item, EstadoAsistencia.TardanzaEntrada))">
+                            Tardanza
+                        </MudButton>
+                        <MudButton Color="Color.Error"
+                                   Variant="@(context.Item.EstadoMarcado == EstadoAsistencia.Ausente ? Variant.Filled : Variant.Outlined)"
+                                   OnClick="@(() => MarcarEstado(context.Item, EstadoAsistencia.Ausente))">
+                            Ausente
+                        </MudButton>
+                    </MudButtonGroup>
+                </CellTemplate>
+            </TemplateColumn>
+
+            @* Observación — solo visible y requerida cuando se marca ausente *@
+            <TemplateColumn Title="Observación (si ausente)">
+                <CellTemplate>
+                    @if (context.Item.EstadoMarcado == EstadoAsistencia.Ausente)
+                    {
+                        <MudTextField @bind-Value="context.Item.Observacion"
+                                      Placeholder="Motivo de ausencia..."
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Style="min-width: 200px;" />
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    @if (context.Item.Guardado)
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                    }
+                    else if (context.Item.EstadoMarcado.HasValue)
+                    {
+                        <MudChip T="string" Color="Color.Warning" Size="Size.Small">Sin guardar</MudChip>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+
+    @* Botón guardar todo *@
+    <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Secondary"
+                   OnClick="MarcarTodosPresentes">
+            Marcar todos como presentes
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Save"
+                   OnClick="GuardarToda"
+                   Disabled="_guardando">
+            @if (_guardando)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+            }
+            Guardar asistencia
+        </MudButton>
+    </MudStack>
+}
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _guardando = false;
+    private DateTime? _fecha = DateTime.Today;
+    private int _educadoraId;
+
+    /* ─── Datos ─── */
+    private List<NinoAsistenciaDto> _ninos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _educadoraId = await CurrentUser.GetEducadoraIdAsync();
+        await CargarGrupo();
+    }
+
+    /// <summary>Recarga el grupo cuando cambia la fecha seleccionada.</summary>
+    private async Task OnFechaChanged(DateTime? nuevaFecha)
+    {
+        _fecha = nuevaFecha;
+        await CargarGrupo();
+    }
+
+    /// <summary>Avanza o retrocede un día.</summary>
+    private async Task CambiarDia(int dias)
+    {
+        if (_fecha.HasValue)
+            await OnFechaChanged(_fecha.Value.AddDays(dias));
+    }
+
+    /// <summary>
+    /// Carga los niños del grupo y su asistencia del día en 3 queries batch,
+    /// usando un DbContext aislado para evitar operaciones concurrentes en Blazor Server.
+    /// </summary>
+    private async Task CargarGrupo()
+    {
+        if (!_fecha.HasValue) return;
+
+        _cargando = true;
+        var fechaOnly = DateOnly.FromDateTime(_fecha.Value);
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            // 1. Niños del grupo de esta educadora
+            var ninos = await (
+                from nino in db.Ninos
+                join grupo in db.Grupos on nino.GrupoId equals grupo.Id
+                where nino.Activo && grupo.EducadoraId == _educadoraId
+                orderby nino.Apellido, nino.Nombre
+                select new { nino.Id, nino.Nombre, nino.Apellido }
+            ).ToListAsync();
+
+            // 2. Inscripciones del mes en un solo query (JOIN en lugar de Contains)
+            var inscripciones = await (
+                from i in db.Inscripciones
+                join nino in db.Ninos on i.NinoId equals nino.Id
+                join grupo in db.Grupos on nino.GrupoId equals grupo.Id
+                join tanda in db.Tandas on i.TandaId equals tanda.Id
+                where grupo.EducadoraId == _educadoraId
+                   && i.Mes == fechaOnly.Month
+                   && i.Anio == fechaOnly.Year
+                   && i.Activo
+                select new { i.NinoId, i.TandaId, TandaNombre = tanda.Nombre }
+            ).ToListAsync();
+
+            // 3. Asistencias ya registradas para el día (JOIN en lugar de Contains)
+            var asistencias = await (
+                from a in db.Asistencias
+                join nino in db.Ninos on a.NinoId equals nino.Id
+                join grupo in db.Grupos on nino.GrupoId equals grupo.Id
+                where grupo.EducadoraId == _educadoraId && a.Fecha == fechaOnly
+                select new { a.Id, a.NinoId, a.Estado, a.ObservacionAusencia }
+            ).ToListAsync();
+
+            // Ensamblar DTOs en memoria
+            _ninos = ninos.Select(nino =>
+            {
+                var inscripcion = inscripciones.FirstOrDefault(i => i.NinoId == nino.Id);
+                var asistencia  = asistencias.FirstOrDefault(a => a.NinoId == nino.Id);
+                return new NinoAsistenciaDto
+                {
+                    NinoId         = nino.Id,
+                    AsistenciaId   = asistencia?.Id,
+                    Nombre         = nino.Nombre,
+                    NombreCompleto = nino.Nombre + " " + nino.Apellido,
+                    NombreTanda    = inscripcion?.TandaNombre ?? "Sin tanda",
+                    TandaId        = inscripcion?.TandaId ?? 0,
+                    EstadoMarcado  = asistencia?.Estado,
+                    Observacion    = asistencia?.ObservacionAusencia,
+                    Guardado       = asistencia is not null
+                };
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar el grupo: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Cambia el estado de asistencia de un niño en la lista local.</summary>
+    private void MarcarEstado(NinoAsistenciaDto nino, EstadoAsistencia estado)
+    {
+        nino.EstadoMarcado = estado;
+        nino.Guardado = false;
+        // Limpiar la observación si ya no es ausente
+        if (estado != EstadoAsistencia.Ausente)
+            nino.Observacion = null;
+    }
+
+    /// <summary>Marca a todos los niños con estado Presente sin guardar aún.</summary>
+    private void MarcarTodosPresentes()
+    {
+        foreach (var nino in _ninos)
+        {
+            nino.EstadoMarcado = EstadoAsistencia.Presente;
+            nino.Guardado = false;
+            nino.Observacion = null;
+        }
+    }
+
+    /// <summary>
+    /// Guarda o actualiza la asistencia de todos los niños con estado marcado para la fecha
+    /// seleccionada. Pasa la fecha explícitamente al servicio para que los registros de días
+    /// anteriores se actualicen en la fecha correcta, no en la de hoy.
+    /// </summary>
+    private async Task GuardarToda()
+    {
+        var fechaOnly = DateOnly.FromDateTime(_fecha!.Value);
+        var conEstado = _ninos.Where(n => n.EstadoMarcado.HasValue).ToList();
+
+        if (conEstado.Count == 0)
+        {
+            Snackbar.Add("Marque la asistencia de al menos un niño.", Severity.Warning);
+            return;
+        }
+
+        _guardando = true;
+        int guardados = 0;
+
+        try
+        {
+            foreach (var nino in conEstado)
+            {
+                await HorarioService.MarcarAsistenciaAsync(
+                    nino.NinoId,
+                    _educadoraId,
+                    nino.EstadoMarcado!.Value,
+                    nino.Observacion,
+                    fechaOnly        // fecha seleccionada, no DateTime.Today
+                );
+
+                nino.Guardado = true;
+                guardados++;
+            }
+
+            Snackbar.Add($"Asistencia guardada: {guardados} niños registrados.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private class NinoAsistenciaDto
+    {
+        public int NinoId { get; set; }
+        public int? AsistenciaId { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreTanda { get; set; } = string.Empty;
+        public int TandaId { get; set; }
+        public EstadoAsistencia? EstadoMarcado { get; set; }
+        public string? Observacion { get; set; }
+        public bool Guardado { get; set; }
+    }
+}

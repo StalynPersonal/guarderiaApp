@@ -1,0 +1,528 @@
+@page "/admin/comprobantes"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Tipos NCF — Creceré</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <div>
+        <MudText Typo="Typo.h5" Class="fw-bold">Tipos de comprobante fiscal (NCF)</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            Administre los rangos autorizados por la DGII para cada tipo de comprobante.
+        </MudText>
+    </div>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AbrirDialogNuevo">
+        Nuevo tipo
+    </MudButton>
+</MudStack>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando tipos NCF..." />
+}
+else
+{
+    <MudDataGrid T="NcfRowDto"
+                 Items="_tipos"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2">
+        <Columns>
+
+            <TemplateColumn Title="Código" SortBy="x => x.Codigo">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2" Class="font-monospace fw-bold">
+                        @context.Item.Codigo
+                    </MudText>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <PropertyColumn Property="x => x.Descripcion" Title="Descripción" />
+
+            <TemplateColumn Title="Rango autorizado" SortBy="x => x.SecuencialDesde">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2" Class="font-monospace">
+                        @context.Item.SecuencialDesde.ToString().PadLeft(context.Item.Longitud - context.Item.Codigo.Length, '0')
+                        –
+                        @context.Item.SecuencialHasta.ToString().PadLeft(context.Item.Longitud - context.Item.Codigo.Length, '0')
+                    </MudText>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Próximo NCF" SortBy="x => x.SecuencialActual">
+                <CellTemplate>
+                    @{
+                        var secParte = (context.Item.SecuencialActual + 1)
+                            .ToString()
+                            .PadLeft(context.Item.Longitud - context.Item.Codigo.Length, '0');
+                        var proximo = context.Item.Codigo + secParte;
+                        var agotado = context.Item.SecuencialActual >= context.Item.SecuencialHasta;
+                    }
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudText Typo="Typo.body2"
+                                 Class="font-monospace"
+                                 Color="@(agotado ? Color.Error : Color.Default)">
+                            @proximo
+                        </MudText>
+                        @if (agotado)
+                        {
+                            <MudTooltip Text="Rango agotado">
+                                <MudIcon Icon="@Icons.Material.Filled.ErrorOutline"
+                                         Color="Color.Error"
+                                         Size="Size.Small" />
+                            </MudTooltip>
+                        }
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Longitud" SortBy="x => x.Longitud">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2">@context.Item.Longitud</MudText>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Vence" SortBy="x => x.FechaVencimiento">
+                <CellTemplate>
+                    @if (context.Item.FechaVencimiento.HasValue)
+                    {
+                        var vencido = context.Item.FechaVencimiento.Value < DateTime.Today;
+                        <MudText Typo="Typo.body2"
+                                 Color="@(vencido ? Color.Error : Color.Default)">
+                            @context.Item.FechaVencimiento.Value.ToString("dd/MM/yyyy")
+                            @if (vencido)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Warning"
+                                         Size="Size.Small"
+                                         Color="Color.Error"
+                                         Class="ms-1" />
+                            }
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Sin vencimiento</MudText>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@(context.Item.Activo ? Color.Success : Color.Default)"
+                             Size="Size.Small">
+                        @(context.Item.Activo ? "Activo" : "Inactivo")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Visible padres" Sortable="false">
+                <CellTemplate>
+                    <MudTooltip Text="@(context.Item.VisibleParaPadres ? "Ocultar a padres" : "Mostrar a padres")">
+                        <MudIconButton Icon="@(context.Item.VisibleParaPadres ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)"
+                                       Size="Size.Small"
+                                       Color="@(context.Item.VisibleParaPadres ? Color.Success : Color.Default)"
+                                       Disabled="_toggling"
+                                       OnClick="@(() => ToggleVisibleParaPadres(context.Item))" />
+                    </MudTooltip>
+                </CellTemplate>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Acciones" Sortable="false">
+                <CellTemplate>
+                    <MudStack Row="true" Spacing="1">
+                        <MudTooltip Text="Editar">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                           Size="Size.Small"
+                                           Color="Color.Primary"
+                                           OnClick="@(() => AbrirDialogEditar(context.Item))" />
+                        </MudTooltip>
+                        <MudTooltip Text="@(context.Item.Activo ? "Desactivar" : "Activar")">
+                            <MudIconButton Icon="@(context.Item.Activo ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                           Size="Size.Small"
+                                           Color="@(context.Item.Activo ? Color.Warning : Color.Success)"
+                                           Disabled="_toggling"
+                                           OnClick="@(() => ToggleActivo(context.Item))" />
+                        </MudTooltip>
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+
+        </Columns>
+    </MudDataGrid>
+
+    <MudAlert Severity="Severity.Info" Class="mt-4" Icon="@Icons.Material.Filled.Info">
+        El secuencial se incrementa automáticamente al generar cada factura.
+        Modifique el rango solo cuando reciba una nueva autorización de la DGII.
+        La <strong>longitud</strong> incluye el código — Ejemplo: E31 (3) + 9 dígitos = longitud 12.
+    </MudAlert>
+}
+
+@* ── Diálogo crear / editar tipo NCF ────────────────────────────────── *@
+<MudDialog @bind-Visible="_dialogVisible" Options="_dialogOpts">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Article" Class="me-2" />
+            @(_editandoId.HasValue ? "Editar tipo NCF" : "Nuevo tipo NCF")
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @ref="_form" Class="pt-2">
+            <MudGrid Spacing="2">
+
+                @* Código + Longitud *@
+                <MudItem xs="12" sm="5">
+                    <MudTextField @bind-Value="_fCodigo"
+                                  Label="Código"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  HelperText="Ej: E31, B01, E32"
+                                  Immediate="true"
+                                  @oninput="ActualizarVista" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="_fLongitud"
+                                     Label="Longitud total"
+                                     Min="6"
+                                     Max="20"
+                                     Required="true"
+                                     HelperText="Incluye el código"
+                                     @bind-Value:after="ActualizarVista" />
+                </MudItem>
+                <MudItem xs="12" sm="3">
+                    <MudTextField Value="@_proximoPreview"
+                                  Label="Próximo NCF"
+                                  ReadOnly="true"
+                                  Class="font-monospace"
+                                  Variant="Variant.Filled" />
+                </MudItem>
+
+                @* Descripción *@
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_fDescripcion"
+                                  Label="Descripción"
+                                  Required="true"
+                                  RequiredError="Requerido"
+                                  HelperText="Ej: Factura con RNC/Cédula (Crédito Fiscal)"
+                                  Immediate="true" />
+                </MudItem>
+
+                @* Rango *@
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_fDesde"
+                                     Label="Secuencia desde"
+                                     Min="1"
+                                     Required="true"
+                                     @bind-Value:after="ActualizarVista" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_fHasta"
+                                     Label="Secuencia hasta"
+                                     Min="1"
+                                     Required="true" />
+                </MudItem>
+
+                @* Secuencial actual (solo edición) *@
+                @if (_editandoId.HasValue)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField @bind-Value="_fSecuencial"
+                                         Label="Secuencial actual"
+                                         Min="0"
+                                         HelperText="Facturas ya emitidas en este rango"
+                                         @bind-Value:after="ActualizarVista" />
+                    </MudItem>
+                }
+
+                @* Fecha vencimiento *@
+                <MudItem xs="12" sm="6">
+                    <MudDatePicker @bind-Date="_fFechaVencimiento"
+                                   Label="Fecha de vencimiento"
+                                   DateFormat="dd/MM/yyyy"
+                                   Clearable="true"
+                                   HelperText="Dejar vacío si no vence" />
+                </MudItem>
+
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CerrarDialog">Cancelar</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="GuardarTipo"
+                   Disabled="_guardando">
+            @(_guardando ? "Guardando..." : "Guardar")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /* ─── Estado ─── */
+    private bool _cargando = true;
+    private bool _dialogVisible;
+    private bool _guardando;
+    private bool _toggling;
+    private MudForm? _form;
+
+    /* ─── Datos ─── */
+    private List<NcfRowDto> _tipos = [];
+
+    /* ─── Campos del formulario ─── */
+    private int? _editandoId;
+    private string _fCodigo = string.Empty;
+    private string _fDescripcion = string.Empty;
+    private int _fDesde = 1;
+    private int _fHasta = 999999999;
+    private int _fSecuencial = 0;
+    private int _fLongitud = 11;
+    private DateTime? _fFechaVencimiento;
+    private string _proximoPreview = string.Empty;
+
+    private readonly DialogOptions _dialogOpts = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarTiposAsync();
+    }
+
+    /// <summary>Carga todos los tipos NCF desde la BD.</summary>
+    private async Task CargarTiposAsync()
+    {
+        _cargando = true;
+        try
+        {
+            var raw = await Db.TiposComprobante
+                .Select(t => new NcfRowDto
+                {
+                    Id                 = t.Id,
+                    Codigo             = t.Codigo,
+                    Descripcion        = t.Descripcion,
+                    SecuencialDesde    = t.SecuencialDesde,
+                    SecuencialHasta    = t.SecuencialHasta,
+                    SecuencialActual   = t.SecuencialActual,
+                    Longitud           = t.Longitud,
+                    FechaVencimiento   = t.FechaVencimiento,
+                    Activo             = t.Activo,
+                    VisibleParaPadres  = t.VisibleParaPadres
+                })
+                .ToListAsync();
+
+            // Ordenar en memoria — evita que EF Core 9 genere CTEs
+            _tipos = [.. raw.OrderBy(t => t.Codigo)];
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar tipos NCF: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Recalcula el preview del próximo NCF según los campos del formulario.</summary>
+    private void ActualizarVista()
+    {
+        if (string.IsNullOrWhiteSpace(_fCodigo) || _fLongitud <= _fCodigo.Length)
+        {
+            _proximoPreview = string.Empty;
+            return;
+        }
+
+        var digitos = _fLongitud - _fCodigo.Length;
+        var siguiente = _fSecuencial + 1;
+        var sec = siguiente.ToString().PadLeft(digitos, '0');
+
+        // Validar longitud del secuencial
+        _proximoPreview = sec.Length > digitos
+            ? "Longitud insuficiente"
+            : _fCodigo.ToUpper() + sec;
+    }
+
+    private void AbrirDialogNuevo()
+    {
+        _editandoId        = null;
+        _fCodigo           = string.Empty;
+        _fDescripcion      = string.Empty;
+        _fDesde            = 1;
+        _fHasta            = 999999999;
+        _fSecuencial       = 0;
+        _fLongitud         = 11;
+        _fFechaVencimiento = null;
+        ActualizarVista();
+        _dialogVisible = true;
+    }
+
+    private void AbrirDialogEditar(NcfRowDto row)
+    {
+        _editandoId        = row.Id;
+        _fCodigo           = row.Codigo;
+        _fDescripcion      = row.Descripcion;
+        _fDesde            = row.SecuencialDesde;
+        _fHasta            = row.SecuencialHasta;
+        _fSecuencial       = row.SecuencialActual;
+        _fLongitud         = row.Longitud;
+        _fFechaVencimiento = row.FechaVencimiento;
+        ActualizarVista();
+        _dialogVisible = true;
+    }
+
+    private void CerrarDialog() => _dialogVisible = false;
+
+    /// <summary>Valida y persiste el tipo NCF.</summary>
+    private async Task GuardarTipo()
+    {
+        if (_form is not null) await _form.Validate();
+        if (_form?.IsValid != true) return;
+
+        // Validar que la longitud sea suficiente para el código y el secuencial máximo
+        var digitosDisponibles = _fLongitud - _fCodigo.Trim().Length;
+        if (digitosDisponibles <= 0)
+        {
+            Snackbar.Add("La longitud debe ser mayor que el largo del código.", Severity.Warning);
+            return;
+        }
+
+        var maxSecuencial = (int)Math.Pow(10, digitosDisponibles) - 1;
+        if (_fHasta > maxSecuencial)
+        {
+            Snackbar.Add($"Con longitud {_fLongitud} y código \"{_fCodigo.Trim()}\", el secuencial hasta máximo es {maxSecuencial:N0}.", Severity.Warning);
+            return;
+        }
+
+        if (_fDesde >= _fHasta)
+        {
+            Snackbar.Add("La secuencia 'desde' debe ser menor que 'hasta'.", Severity.Warning);
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            if (_editandoId.HasValue)
+            {
+                var tipo = await Db.TiposComprobante.FindAsync(_editandoId.Value);
+                if (tipo is null) return;
+
+                tipo.Codigo           = _fCodigo.Trim().ToUpper();
+                tipo.Descripcion      = _fDescripcion.Trim();
+                tipo.SecuencialDesde  = _fDesde;
+                tipo.SecuencialHasta  = _fHasta;
+                tipo.SecuencialActual = _fSecuencial;
+                tipo.Longitud         = _fLongitud;
+                tipo.FechaVencimiento = _fFechaVencimiento;
+            }
+            else
+            {
+                var codigoNorm = _fCodigo.Trim().ToUpper();
+                var existe = await Db.TiposComprobante
+                    .AnyAsync(t => t.Codigo == codigoNorm);
+
+                if (existe)
+                {
+                    Snackbar.Add($"El código '{codigoNorm}' ya existe.", Severity.Warning);
+                    return;
+                }
+
+                Db.TiposComprobante.Add(new TipoComprobanteFiscal
+                {
+                    Codigo           = codigoNorm,
+                    Descripcion      = _fDescripcion.Trim(),
+                    SecuencialDesde  = _fDesde,
+                    SecuencialHasta  = _fHasta,
+                    SecuencialActual = _fDesde - 1,
+                    Longitud         = _fLongitud,
+                    FechaVencimiento = _fFechaVencimiento,
+                    Activo           = true
+                });
+            }
+
+            await Db.SaveChangesAsync();
+            Snackbar.Add(_editandoId.HasValue ? "Tipo NCF actualizado." : "Tipo NCF creado.", Severity.Success);
+            _dialogVisible = false;
+            await CargarTiposAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>Alterna la visibilidad del tipo NCF para los padres.</summary>
+    private async Task ToggleVisibleParaPadres(NcfRowDto row)
+    {
+        _toggling = true;
+        try
+        {
+            var tipo = await Db.TiposComprobante.FindAsync(row.Id);
+            if (tipo is null) return;
+
+            tipo.VisibleParaPadres = !tipo.VisibleParaPadres;
+            await Db.SaveChangesAsync();
+
+            row.VisibleParaPadres = tipo.VisibleParaPadres;
+            Snackbar.Add(tipo.VisibleParaPadres
+                ? $"{row.Codigo} ahora es visible para padres."
+                : $"{row.Codigo} ocultado para padres.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _toggling = false;
+        }
+    }
+
+    /// <summary>Activa o desactiva el tipo NCF.</summary>
+    private async Task ToggleActivo(NcfRowDto row)
+    {
+        _toggling = true;
+        try
+        {
+            var tipo = await Db.TiposComprobante.FindAsync(row.Id);
+            if (tipo is null) return;
+
+            tipo.Activo = !tipo.Activo;
+            await Db.SaveChangesAsync();
+
+            row.Activo = tipo.Activo;
+            Snackbar.Add(tipo.Activo ? "Tipo NCF activado." : "Tipo NCF desactivado.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _toggling = false;
+        }
+    }
+
+    /* ─── DTO ─── */
+    private class NcfRowDto
+    {
+        public int Id { get; set; }
+        public string Codigo { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+        public int SecuencialDesde { get; set; }
+        public int SecuencialHasta { get; set; }
+        public int SecuencialActual { get; set; }
+        public int Longitud { get; set; }
+        public DateTime? FechaVencimiento { get; set; }
+        public bool Activo { get; set; }
+        public bool VisibleParaPadres { get; set; }
+    }
+}

@@ -1,0 +1,273 @@
+@page "/admin/asistencia"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+
+<PageTitle>Reporte de Asistencia — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Reporte de asistencia</MudText>
+
+@* ── Filtros ───────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudDatePicker @bind-Date="_fechaDesde"
+                               Label="Desde"
+                               Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudDatePicker @bind-Date="_fechaHasta"
+                               Label="Hasta"
+                               Variant="Variant.Outlined"
+                               MaxDate="DateTime.Today" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int?" @bind-Value="_grupoId" Label="Grupo" Variant="Variant.Outlined" Clearable="true">
+                    @foreach (var g in _grupos)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)g.Id)">@g.Nombre</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           OnClick="GenerarReporte"
+                           Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Generando reporte..." />
+}
+else if (_filas.Count > 0)
+{
+    @* ── KPIs resumen ─────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard>
+                <MudCardContent Class="py-2 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Success">@_totalPresentes</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Presencias</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard>
+                <MudCardContent Class="py-2 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">@_totalAusentes</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Ausencias</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard>
+                <MudCardContent Class="py-2 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">@_totalTardanzas</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Tardanzas</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudCard>
+                <MudCardContent Class="py-2 text-center">
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Info">
+                        @(_totalPresentes + _totalAusentes > 0
+                            ? $"{(decimal)_totalPresentes / (_totalPresentes + _totalAusentes):P0}"
+                            : "—")
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">% Asistencia</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @* ── Tabla de resultados ───────────────────────────────────────────────── *@
+    <MudDataGrid T="AsistenciaFilaDto"
+                 Items="_filas"
+                 Filterable="true"
+                 Dense="true"
+                 Hover="true"
+                 Striped="true"
+                 Elevation="2">
+        <Columns>
+            <PropertyColumn Property="x => x.Fecha" Title="Fecha" Format="dd/MM/yyyy" />
+            <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+            <PropertyColumn Property="x => x.NombreGrupo" Title="Grupo" />
+            <TemplateColumn Title="Estado">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@ObtenerColor(context.Item.Estado)"
+                             Size="Size.Small">
+                        @ObtenerEtiqueta(context.Item.Estado)
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Entrada">
+                <CellTemplate>
+                    @(context.Item.HoraEntrada.HasValue
+                        ? context.Item.HoraEntrada.Value.ToString("HH:mm")
+                        : "—")
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Salida">
+                <CellTemplate>
+                    @(context.Item.HoraSalida.HasValue
+                        ? context.Item.HoraSalida.Value.ToString("HH:mm")
+                        : "—")
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Horas extra">
+                <CellTemplate>
+                    @(context.Item.MinutosExtra > 0
+                        ? $"{context.Item.MinutosExtra} min"
+                        : "—")
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.Observacion" Title="Observación" />
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="AsistenciaFilaDto" PageSizeOptions="[25, 50, 100]" />
+        </PagerContent>
+    </MudDataGrid>
+}
+else if (_reporteGenerado)
+{
+    <MudAlert Severity="Severity.Info">
+        No se encontraron registros de asistencia para el período seleccionado.
+    </MudAlert>
+}
+
+@code {
+    /* ─── Filtros ─── */
+    private DateTime? _fechaDesde = DateTime.Today.AddDays(-7);
+    private DateTime? _fechaHasta = DateTime.Today;
+    private int? _grupoId;
+
+    /* ─── Estado ─── */
+    private bool _cargando;
+    private bool _reporteGenerado;
+
+    /* ─── Datos auxiliares ─── */
+    private List<GrupoSelectDto> _grupos = [];
+
+    /* ─── Resultados ─── */
+    private List<AsistenciaFilaDto> _filas = [];
+    private int _totalPresentes;
+    private int _totalAusentes;
+    private int _totalTardanzas;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _grupos = await Db.Grupos
+            .OrderBy(g => g.Nombre)
+            .Select(g => new GrupoSelectDto { Id = g.Id, Nombre = g.Nombre })
+            .ToListAsync();
+    }
+
+    /// <summary>Genera el reporte de asistencia según los filtros aplicados.</summary>
+    private async Task GenerarReporte()
+    {
+        if (!_fechaDesde.HasValue || !_fechaHasta.HasValue)
+        {
+            Snackbar.Add("Seleccione el rango de fechas.", Severity.Warning);
+            return;
+        }
+
+        _cargando = true;
+        _filas.Clear();
+
+        try
+        {
+            var desde = DateOnly.FromDateTime(_fechaDesde.Value);
+            var hasta = DateOnly.FromDateTime(_fechaHasta.Value);
+
+            var query = Db.Asistencias
+                .Include(a => a.Nino)
+                    .ThenInclude(n => n.Grupo)
+                .Include(a => a.HoraExtra)
+                .Where(a => a.Fecha >= desde && a.Fecha <= hasta);
+
+            if (_grupoId.HasValue)
+                query = query.Where(a => a.Nino.GrupoId == _grupoId.Value);
+
+            _filas = await query
+                .OrderBy(a => a.Fecha)
+                .ThenBy(a => a.Nino.Apellido)
+                .Select(a => new AsistenciaFilaDto
+                {
+                    Fecha        = a.Fecha,
+                    NombreNino   = a.Nino.Nombre + " " + a.Nino.Apellido,
+                    NombreGrupo  = a.Nino.Grupo != null ? a.Nino.Grupo.Nombre : "Sin grupo",
+                    Estado       = a.Estado,
+                    HoraEntrada  = a.HoraEntrada,
+                    HoraSalida   = a.HoraSalida,
+                    MinutosExtra = a.HoraExtra != null ? a.HoraExtra.MinutosExtra : 0,
+                    Observacion  = a.ObservacionAusencia
+                })
+                .ToListAsync();
+
+            _totalPresentes  = _filas.Count(f => f.Estado == EstadoAsistencia.Presente || f.Estado == EstadoAsistencia.TardanzaEntrada || f.Estado == EstadoAsistencia.SalidaTemprana);
+            _totalAusentes   = _filas.Count(f => f.Estado == EstadoAsistencia.Ausente);
+            _totalTardanzas  = _filas.Count(f => f.Estado == EstadoAsistencia.TardanzaEntrada);
+            _reporteGenerado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /* ─── Helpers de presentación ─── */
+
+    private static Color ObtenerColor(EstadoAsistencia estado) => estado switch
+    {
+        EstadoAsistencia.Presente        => Color.Success,
+        EstadoAsistencia.Ausente         => Color.Error,
+        EstadoAsistencia.TardanzaEntrada => Color.Warning,
+        EstadoAsistencia.SalidaTemprana  => Color.Info,
+        _ => Color.Default
+    };
+
+    private static string ObtenerEtiqueta(EstadoAsistencia estado) => estado switch
+    {
+        EstadoAsistencia.Presente        => "Presente",
+        EstadoAsistencia.Ausente         => "Ausente",
+        EstadoAsistencia.TardanzaEntrada => "Tardanza",
+        EstadoAsistencia.SalidaTemprana  => "Salida temprana",
+        _ => estado.ToString()
+    };
+
+    /* ─── DTOs del componente ─── */
+
+    private class AsistenciaFilaDto
+    {
+        public DateOnly Fecha { get; set; }
+        public string NombreNino { get; set; } = string.Empty;
+        public string NombreGrupo { get; set; } = string.Empty;
+        public EstadoAsistencia Estado { get; set; }
+        public TimeOnly? HoraEntrada { get; set; }
+        public TimeOnly? HoraSalida { get; set; }
+        public int MinutosExtra { get; set; }
+        public string? Observacion { get; set; }
+    }
+
+    private class GrupoSelectDto
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+    }
+}

@@ -1,0 +1,223 @@
+@page "/admin/notas-credito"
+@attribute [Authorize(Policy = "SoloAdmin")]
+@inject ApplicationDbContext Db
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+@inject IJSRuntime JS
+
+<PageTitle>Notas de Crédito Emitidas — Guardería</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4 fw-bold">Notas de crédito emitidas</MudText>
+
+@* ── Filtros ─────────────────────────────────────────────────────────── *@
+<MudCard Class="mb-4">
+    <MudCardContent Class="py-3">
+        <MudGrid Spacing="2" AlignItems="Center">
+            <MudItem xs="12" sm="3">
+                <MudSelect T="int" @bind-Value="_mes" Label="Mes" Variant="Variant.Outlined">
+                    <MudSelectItem T="int" Value="1">Enero</MudSelectItem>
+                    <MudSelectItem T="int" Value="2">Febrero</MudSelectItem>
+                    <MudSelectItem T="int" Value="3">Marzo</MudSelectItem>
+                    <MudSelectItem T="int" Value="4">Abril</MudSelectItem>
+                    <MudSelectItem T="int" Value="5">Mayo</MudSelectItem>
+                    <MudSelectItem T="int" Value="6">Junio</MudSelectItem>
+                    <MudSelectItem T="int" Value="7">Julio</MudSelectItem>
+                    <MudSelectItem T="int" Value="8">Agosto</MudSelectItem>
+                    <MudSelectItem T="int" Value="9">Septiembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="10">Octubre</MudSelectItem>
+                    <MudSelectItem T="int" Value="11">Noviembre</MudSelectItem>
+                    <MudSelectItem T="int" Value="12">Diciembre</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField @bind-Value="_anio" Label="Año" Min="2020" Max="2099" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="@true" OnClick="Generar" Disabled="_cargando">
+                    @(_cargando ? "Cargando..." : "Generar")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@if (_cargando)
+{
+    <LoadingSpinner Visible="true" Mensaje="Cargando notas de crédito..." />
+}
+else if (_generado)
+{
+    @* ── KPIs ───────────────────────────────────────────────────────────── *@
+    <MudGrid Spacing="2" Class="mb-4">
+        <MudItem xs="6" sm="4">
+            <MudCard Style="border-left: 4px solid #e65100;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Notas emitidas</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Warning">@_filas.Count</MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="6" sm="4">
+            <MudCard Style="border-left: 4px solid #dc3545;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total acreditado</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold" Color="Color.Error">
+                        $@_filas.Sum(f => f.Monto).ToString("N2")
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudCard Style="border-left: 4px solid #6c757d;">
+                <MudCardContent Class="py-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Padres distintos con NC</MudText>
+                    <MudText Typo="Typo.h4" Class="fw-bold">
+                        @_filas.Select(f => f.NombrePadre).Distinct().Count()
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    @if (_filas.Count > 0)
+    {
+        <MudDataGrid T="NcRowDto" Items="_filas" Dense="true" Hover="true"
+                     Striped="true" Elevation="2" Filterable="false">
+            <Columns>
+                <TemplateColumn Title="# Nota" Sortable="true">
+                    <CellTemplate>
+                        <MudLink OnClick="@(() => NavManager.NavigateTo($"/admin/nc/{context.Item.Id}"))">
+                            @context.Item.NumeroNota
+                        </MudLink>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.NCF" Title="NCF" />
+                <PropertyColumn Property="x => x.NumeroFacturaOriginal" Title="Factura" />
+                <PropertyColumn Property="x => x.NombrePadre" Title="Padre" />
+                <PropertyColumn Property="x => x.NombreNino" Title="Niño" />
+                <TemplateColumn Title="Monto">
+                    <CellTemplate>
+                        <MudText Class="fw-bold" Color="Color.Error">
+                            $@context.Item.Monto.ToString("N2")
+                        </MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="x => x.FechaEmision" Title="Emitida" Format="dd/MM/yyyy" />
+                <PropertyColumn Property="x => x.Motivo" Title="Motivo" />
+                <PropertyColumn Property="x => x.GeneradaPor" Title="Generó" />
+            </Columns>
+            <ToolBarContent>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           OnClick="ExportarExcel" Class="mt-0">
+                    Exportar Excel
+                </MudButton>
+            </ToolBarContent>
+            <PagerContent>
+                <MudDataGridPager T="NcRowDto" PageSizeOptions="[25, 50]" />
+            </PagerContent>
+        </MudDataGrid>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">
+            No se emitieron notas de crédito en @NombreMes(_mes) @_anio.
+        </MudAlert>
+    }
+}
+
+@code {
+    private int _mes = DateTime.Today.Month;
+    private int _anio = DateTime.Today.Year;
+    private bool _cargando;
+    private bool _generado;
+    private List<NcRowDto> _filas = [];
+
+    protected override async Task OnInitializedAsync() => await Generar();
+
+    /// <summary>Carga las notas de crédito emitidas en el mes seleccionado.</summary>
+    private async Task Generar()
+    {
+        _cargando = true;
+        _generado = false;
+        try
+        {
+            _filas = await (
+                from nc in Db.NotasCredito
+                join f in Db.Facturas on nc.FacturaId equals f.Id
+                join n in Db.Ninos on f.NinoId equals n.Id
+                join padre in Db.Padres on f.PadreId equals padre.Id
+                join u in Db.Usuarios on padre.UsuarioId equals u.Id
+                join admin in Db.Usuarios on nc.GeneradaPorAdminId equals admin.Id into aj
+                from admin in aj.DefaultIfEmpty()
+                where nc.FechaEmision.Month == _mes && nc.FechaEmision.Year == _anio
+                orderby nc.FechaEmision descending
+                select new NcRowDto
+                {
+                    Id                    = nc.Id,
+                    NumeroNota            = nc.NumeroNotaCredito,
+                    NCF                   = nc.NumeroComprobante,
+                    NumeroFacturaOriginal = nc.NumeroFacturaOriginal,
+                    NombrePadre           = u.Nombre + " " + u.Apellido,
+                    NombreNino            = n.Nombre + " " + n.Apellido,
+                    Monto                 = nc.Monto,
+                    FechaEmision          = nc.FechaEmision,
+                    Motivo                = nc.Motivo,
+                    GeneradaPor           = admin != null ? admin.Nombre + " " + admin.Apellido : "—"
+                }
+            ).ToListAsync();
+
+            _generado = true;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril",
+        5 => "Mayo", 6 => "Junio", 7 => "Julio", 8 => "Agosto",
+        9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", 12 => "Diciembre",
+        _ => m.ToString()
+    };
+
+    private async Task ExportarExcel()
+    {
+        try
+        {
+            using var wb = new ClosedXML.Excel.XLWorkbook();
+            var ws = wb.Worksheets.Add($"NotasCredito {_mes:D2}-{_anio}");
+            string[] h = ["# Nota", "NCF", "Factura", "Padre", "Niño", "Monto", "Fecha Emisión", "Motivo", "Generada Por"];
+            for (int i = 0; i < h.Length; i++) { ws.Cell(1, i + 1).Value = h[i]; ws.Cell(1, i + 1).Style.Font.Bold = true; ws.Cell(1, i + 1).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#e65100"); ws.Cell(1, i + 1).Style.Font.FontColor = ClosedXML.Excel.XLColor.White; }
+            int r = 2;
+            foreach (var f in _filas) { ws.Cell(r,1).Value=f.NumeroNota; ws.Cell(r,2).Value=f.NCF; ws.Cell(r,3).Value=f.NumeroFacturaOriginal; ws.Cell(r,4).Value=f.NombrePadre; ws.Cell(r,5).Value=f.NombreNino; ws.Cell(r,6).Value=(double)f.Monto; ws.Cell(r,6).Style.NumberFormat.Format="#,##0.00"; ws.Cell(r,7).Value=f.FechaEmision.ToString("dd/MM/yyyy"); ws.Cell(r,8).Value=f.Motivo; ws.Cell(r,9).Value=f.GeneradaPor; r++; }
+            ws.Columns().AdjustToContents();
+            using var ms = new MemoryStream(); wb.SaveAs(ms);
+            await JS.InvokeVoidAsync("guarderiaApp.descargarBase64", Convert.ToBase64String(ms.ToArray()), $"notas_credito_{_anio}_{_mes:D2}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            Snackbar.Add("Excel generado.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add($"Error: {ex.Message}", Severity.Error); }
+    }
+
+    private class NcRowDto
+    {
+        public int Id { get; set; }
+        public string NumeroNota { get; set; } = string.Empty;
+        public string NCF { get; set; } = string.Empty;
+        public string NumeroFacturaOriginal { get; set; } = string.Empty;
+        public string NombrePadre { get; set; } = string.Empty;
+        public string NombreNino { get; set; } = string.Empty;
+        public decimal Monto { get; set; }
+        public DateTime FechaEmision { get; set; }
+        public string Motivo { get; set; } = string.Empty;
+        public string GeneradaPor { get; set; } = string.Empty;
+    }
+}
